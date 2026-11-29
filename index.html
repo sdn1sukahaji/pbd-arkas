@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Perencanaan Berbasis Data (PBD) SD Negeri 1 Sukahaji</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+  <!-- LOADING OVERLAY -->
+  <div id="globalLoader" class="loader-overlay hidden" aria-live="polite">
+    <div class="loader-card">
+      <div class="spinner"></div>
+      <p id="loaderText">Memuat data...</p>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- =========================================================
+       LAYAR AUTENTIKASI (LOGIN & REGISTRASI MULTI-SEKOLAH)
+       ========================================================= -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="brand-badge">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+            <path d="M9 7h6M9 11h6M9 15h4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="auth-title">Perencanaan Berbasis Data (PBD)</h1>
+          <p class="auth-subtitle">SD Negeri 1 Sukahaji &bull; Portal Kolaborasi RKJP &amp; Draft ARKAS Multi-Sekolah</p>
+        </div>
+        <button type="button" class="icon-btn theme-toggle-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="login">Masuk Sekolah</button>
+        <button type="button" class="auth-tab" data-auth-tab="register">Registrasi Sekolah Baru</button>
+      </div>
+
+      <!-- FORM LOGIN -->
+      <form id="loginForm" class="auth-form">
+        <div class="form-group">
+          <label for="loginNpsn">NPSN Sekolah</label>
+          <input type="text" id="loginNpsn" placeholder="Contoh: 20212211" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Kata Sandi</label>
+          <input type="password" id="loginPassword" placeholder="Masukkan kata sandi" required autocomplete="current-password" />
+        </div>
+        <div class="form-group">
+          <label for="loginTahun">Periode Tahun Anggaran</label>
+          <select id="loginTahun">
+            <option value="2027" selected>Tahun Anggaran 2027 (Rapor 2026)</option>
+            <option value="2026">Tahun Anggaran 2026</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Masuk ke Ruang Kerja</button>
+        <p class="auth-hint">Acuan Juknis: Permendikdasmen Nomor 8 Tahun 2026 (Proporsi Negeri &amp; Swasta otomatis menyesuaikan status sekolah).</p>
+      </form>
+
+      <!-- FORM REGISTRASI -->
+      <form id="registerForm" class="auth-form hidden">
+        <div class="form-group">
+          <label for="regNpsn">NPSN Sekolah</label>
+          <div class="input-row">
+            <input type="text" id="regNpsn" placeholder="Masukkan 8 digit NPSN" required />
+            <button type="button" id="btnCheckNpsn" class="btn btn-secondary">Cek NPSN</button>
+          </div>
+        </div>
+
+        <div id="regSchoolPreview" class="info-box hidden"></div>
+
+        <div id="regFieldsWrap" class="hidden">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="regKepsek">Nama Kepala Sekolah</label>
+              <input type="text" id="regKepsek" placeholder="Nama lengkap &amp; gelar" required />
+            </div>
+            <div class="form-group">
+              <label for="regNipKepsek">NIP Kepala Sekolah</label>
+              <input type="text" id="regNipKepsek" placeholder="18 digit NIP (atau -)" />
+            </div>
+            <div class="form-group">
+              <label for="regBendahara">Nama Bendahara</label>
+              <input type="text" id="regBendahara" placeholder="Nama lengkap &amp; gelar" required />
+            </div>
+            <div class="form-group">
+              <label for="regNipBendahara">NIP Bendahara</label>
+              <input type="text" id="regNipBendahara" placeholder="18 digit NIP (atau -)" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="regPassword">Buat Kata Sandi</label>
+            <input type="password" id="regPassword" placeholder="Minimal 6 karakter" minlength="6" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Ajukan Pendaftaran Sekolah</button>
+          <p class="auth-hint">Akun baru akan berstatus <strong>Pending</strong> dan aktif setelah disetujui oleh Admin.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       SHELL APLIKASI UTAMA
+       ========================================================= -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-badge sm">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+        </div>
+        <div class="sidebar-brand-text">
+          <strong>PBD &amp; ARKAS</strong>
+          <small id="sidebarSchoolBadge">NPSN -</small>
+        </div>
+        <button type="button" id="btnCloseSidebar" class="icon-btn mobile-only" aria-label="Tutup Menu">&times;</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-label">Identifikasi &amp; Perencanaan</div>
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span>Dasbor &amp; Rapor</span>
+        </button>
+        <button type="button" class="nav-item" data-view="rkjp">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Lembar Kerja RKJP</span>
+        </button>
+        <button type="button" class="nav-item" data-view="arkasPbd">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Lembar Kerja ARKAS</span>
+        </button>
+
+        <div class="nav-label">Penganggaran Kolaboratif</div>
+        <button type="button" class="nav-item" data-view="draftKk">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+          <span>Draft KK ARKAS</span>
+        </button>
+        <button type="button" class="nav-item" data-view="review">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+          <span>Review 8 Standar</span>
+        </button>
+        <button type="button" class="nav-item" data-view="asisten">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span>Asisten Input ARKAS</span>
+        </button>
+
+        <div id="adminNavGroup" class="hidden">
+          <div class="nav-label">Administrator</div>
+          <button type="button" class="nav-item" data-view="admin">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Persetujuan Sekolah</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" id="btnOpenPanduanSidebar" class="btn btn-soft btn-block">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Panduan Juknis BOS
+        </button>
+        <button type="button" id="btnLogout" class="btn btn-ghost btn-block">Keluar</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-wrapper">
+      <!-- TOPBAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btnToggleSidebar" class="icon-btn mobile-only" aria-label="Buka Menu">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 id="appMainTitle" class="topbar-title">Perencanaan Berbasis Data (PBD) SD Negeri 1 Sukahaji</h1>
+            <p id="appSubMeta" class="topbar-meta">Periode Anggaran 2027 &bull; Status: Negeri</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="btnRefreshData" class="icon-btn" title="Segarkan Data dari Spreadsheet">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" id="btnOpenPanduanTop" class="btn btn-soft btn-sm">Panduan BOS</button>
+          <button type="button" id="btnOpenProfile" class="btn btn-secondary btn-sm">Profil Sekolah</button>
+          <button type="button" class="icon-btn theme-toggle-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEWS CONTAINER -->
+      <main class="content-area">
+        <!-- =====================================================
+             VIEW 1: DASBOR & RAPOR PENDIDIKAN
+             ===================================================== -->
+        <section id="view-dashboard" class="view-section">
+          <div class="kpi-grid" id="dashKpiGrid"></div>
+
+          <div class="grid-2-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Barometer Kepatuhan Juknis BOSP</h3>
+                  <p class="muted">Peringatan lunak (soft warning) Permendikdasmen No. 8 Tahun 2026</p>
+                </div>
+                <span id="dashStatusBadge" class="badge badge-info">Negeri</span>
+              </div>
+              <div id="dashComplianceList" class="compliance-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>Distribusi Anggaran per Bulan</h3>
+                  <p class="muted">Kontrol visual pemerataan belanja Januari–Desember</p>
+                </div>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="dashMonthlyChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Rapor Pendidikan &amp; Rekomendasi Prioritas</h3>
+                <p class="muted">Sumber analisis identifikasi, refleksi, dan benahi (IRB)</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn btn-soft btn-sm" id="btnOpenImportRapor">Impor Excel Rapor Pendidikan</button>
+                <div class="segmented" id="raporTabSwitch">
+                  <button type="button" class="seg-btn active" data-rapor-tab="rekom">Rekomendasi Prioritas</button>
+                  <button type="button" class="seg-btn" data-rapor-tab="laporan">Laporan Rapor Lengkap</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="panelRekomPrioritas">
+              <div id="rekomCardsGrid" class="rekom-grid"></div>
+            </div>
+
+            <div id="panelLaporanRapor" class="hidden">
+              <div class="table-toolbar">
+                <input type="search" id="searchRaporInput" class="input-search" placeholder="Cari indikator atau capaian Rapor Pendidikan..." />
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width:65px">No</th>
+                      <th>Indikator</th>
+                      <th>Capaian</th>
+                      <th>Skor 2026</th>
+                      <th>Perubahan</th>
+                      <th>Skor 2025</th>
+                      <th>Peringkat Kab/Kota</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyLaporanRapor"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 2: LEMBAR KERJA RKJP
+             ===================================================== -->
+        <section id="view-rkjp" class="view-section hidden">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Lembar Kerja Rencana Kerja Jangka Pendek (RKJP)</h3>
+                <p class="muted">Susun program benahi dari Rekomendasi Prioritas atau kebutuhan mandiri sekolah</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btnExportRkjpPdf" class="btn btn-secondary btn-sm">Cetak PDF RKJP</button>
+                <button type="button" id="btnExportRkjpExcel" class="btn btn-secondary btn-sm">Ekspor Excel RKJP</button>
+                <button type="button" id="btnAddRkjp" class="btn btn-primary btn-sm">+ Tambah Baris RKJP</button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:50px">No</th>
+                    <th>Identifikasi</th>
+                    <th>Akar Masalah</th>
+                    <th>Kegiatan Benahi</th>
+                    <th>Penjelasan Implementasi Kegiatan</th>
+                    <th style="width:120px">Butuh Biaya?</th>
+                    <th style="width:130px">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyRkjp"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 3: LEMBAR KERJA ARKAS PBD
+             ===================================================== -->
+        <section id="view-arkasPbd" class="view-section hidden">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Lembar Kerja ARKAS (Berbasis PBD)</h3>
+                <p class="muted">Rincian biaya kegiatan benahi RKJP yang membutuhkan biaya sebelum dikirim ke Draft KK ARKAS</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btnPushSelectedArkas" class="btn btn-success btn-sm">Kirim Terpilih ke Draft RKAS</button>
+                <button type="button" id="btnAddArkasPbd" class="btn btn-primary btn-sm">+ Tambah Rincian ARKAS PBD</button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"><input type="checkbox" id="chkAllArkasPbd" title="Pilih semua yang belum terkirim" /></th>
+                    <th style="width:48px">No</th>
+                    <th>Kegiatan Benahi &amp; Implementasi</th>
+                    <th>Kode Kegiatan &amp; Rekening</th>
+                    <th>Uraian Barang / Jasa</th>
+                    <th>Bulan</th>
+                    <th class="text-right">Vol &amp; Harga</th>
+                    <th class="text-right">Total</th>
+                    <th>Status</th>
+                    <th style="width:140px">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyArkasPbd"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 4: DRAFT KERTAS KERJA ARKAS (KOLABORATIF)
+             ===================================================== -->
+        <section id="view-draftKk" class="view-section hidden">
+          <!-- SUMMARY STRIP MIRIP ARKAS RESMI + ENHANCEMENTS -->
+          <div class="arkas-top-panel card">
+            <div class="arkas-header-row">
+              <div>
+                <h2 id="draftHeadingTitle">Menyusun Kertas Kerja</h2>
+                <p class="muted" id="draftSubHeading">BOSP REGULER 2027 &bull; Kolaborasi Langsung Aktif &bull; Auto-Merge &amp; Terkelompok per Rekening</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btnOpenCatalog" class="btn btn-primary">+ Tambah Belanja (Katalog)</button>
+                <button type="button" id="btnGoReview" class="btn btn-dark">Review 8 Standar</button>
+                <button type="button" id="btnGoAsisten" class="btn btn-secondary">Mode Salin ARKAS</button>
+              </div>
+            </div>
+
+            <div class="pagu-strip">
+              <div class="pagu-box">
+                <span>Pagu Dana BOSP Reguler</span>
+                <strong id="draftPaguTotal">Rp 0</strong>
+              </div>
+              <div class="pagu-box accent-blue">
+                <span>Sudah Dianggarkan</span>
+                <strong id="draftSudahAnggar">Rp 0</strong>
+              </div>
+              <div class="pagu-box accent-amber">
+                <span>Belum Dianggarkan</span>
+                <strong id="draftBelumAnggar">Rp 0</strong>
+              </div>
+              <div class="pagu-box">
+                <span>Tahap I (Jan–Jun) / Tahap II (Jul–Des)</span>
+                <strong id="draftTahapSplit">Rp 0 / Rp 0</strong>
+              </div>
+            </div>
+
+            <!-- BAROMETER PROPORSI RINGKAS -->
+            <div id="draftComplianceMini" class="compliance-mini-grid"></div>
+
+            <!-- GRAFIK PROPORSI ANGGARAN TIAP BULAN -->
+            <div class="monthly-chart-box">
+              <div class="monthly-chart-head">
+                <strong>Proporsi Anggaran Terinput per Bulan (Januari–Desember)</strong>
+                <span class="muted" id="draftMonthlyHint">Klik bar bulan atau tab di bawah untuk menyaring daftar belanja</span>
+              </div>
+              <div class="chart-wrap sm">
+                <canvas id="draftMonthlyChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB BULAN & TABEL DRAFT KK -->
+          <div class="card">
+            <div class="month-tabs-wrap">
+              <div id="draftMonthTabs" class="month-tabs"></div>
+            </div>
+
+            <div class="table-toolbar wrap">
+              <input type="search" id="searchDraftInput" class="input-search" placeholder="Cari kode kegiatan, rekening, uraian, atau pengusul..." />
+              <select id="filterDraftSumber" class="input-select">
+                <option value="ALL">Semua Sumber Program</option>
+                <option value="PRIORITAS_PBD">Prioritas PBD</option>
+                <option value="NON_PRIORITAS">Usulan Rutin / Guru</option>
+              </select>
+              <div class="toolbar-summary" id="draftActiveMonthSummary">Total Bulan Ini: Rp 0</div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table arkas-table">
+                <thead>
+                  <tr>
+                    <th style="width:44px">No</th>
+                    <th class="tint-prog">Program Kegiatan</th>
+                    <th class="tint-keg">Kegiatan</th>
+                    <th class="tint-rek">Rekening Belanja</th>
+                    <th class="tint-uraian">Uraian &amp; Pengusul</th>
+                    <th class="text-right">Jumlah</th>
+                    <th>Satuan</th>
+                    <th class="text-right">Harga Satuan</th>
+                    <th class="text-right">Total</th>
+                    <th style="width:105px">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyDraftKk"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 5: REVIEW KERTAS KERJA & GRAFIK 8 STANDAR
+             ===================================================== -->
+        <section id="view-review" class="view-section hidden">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Review Kertas Kerja &amp; Proporsi 8 Standar Pendidikan</h3>
+                <p class="muted" id="reviewSubMeta">Periode Anggaran 2027</p>
+              </div>
+              <div class="btn-group">
+                <select id="reviewPeriodSelect" class="input-select">
+                  <option value="YEAR">Lihat per Tahun</option>
+                  <option value="TAHAP_1">Tahap I (Januari–Juni)</option>
+                  <option value="TAHAP_2">Tahap II (Juli–Desember)</option>
+                  <option value="vol_jan">Januari</option>
+                  <option value="vol_feb">Februari</option>
+                  <option value="vol_mar">Maret</option>
+                  <option value="vol_apr">April</option>
+                  <option value="vol_mei">Mei</option>
+                  <option value="vol_jun">Juni</option>
+                  <option value="vol_jul">Juli</option>
+                  <option value="vol_agu">Agustus</option>
+                  <option value="vol_sep">September</option>
+                  <option value="vol_okt">Oktober</option>
+                  <option value="vol_nov">November</option>
+                  <option value="vol_des">Desember</option>
+                </select>
+                <button type="button" id="btnBackToDraft" class="btn btn-secondary btn-sm">Kembali ke Draft KK</button>
+              </div>
+            </div>
+
+            <div class="pagu-strip">
+              <div class="pagu-box accent-blue">
+                <span>Sudah Dianggarkan (Periode Terpilih)</span>
+                <strong id="reviewSudah">Rp 0</strong>
+              </div>
+              <div class="pagu-box accent-amber">
+                <span>Belum Dianggarkan (dari Total Pagu)</span>
+                <strong id="reviewBelum">Rp 0</strong>
+              </div>
+            </div>
+
+            <div class="grid-2-col mt-16">
+              <div>
+                <h4 class="section-subtitle">Grafik Proporsi 8 Standar Nasional Pendidikan</h4>
+                <div class="chart-wrap lg">
+                  <canvas id="reviewStandarChart"></canvas>
+                </div>
+              </div>
+              <div>
+                <h4 class="section-subtitle">Rekapitulasi 8 Standar Pendidikan</h4>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th style="width:65px">Kode</th>
+                        <th>Program Kegiatan (Standar)</th>
+                        <th class="text-right">Total</th>
+                        <th class="text-right">Proporsi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbodyReviewStandar"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Audit Kepatuhan Proporsi Juknis BOSP</h3>
+                <p class="muted">Validasi otomatis berdasarkan status sekolah</p>
+              </div>
+            </div>
+            <div id="reviewComplianceList" class="compliance-list"></div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 6: ASISTEN INPUT ARKAS (MODE SALIN 1-KLIK)
+             ===================================================== -->
+        <section id="view-asisten" class="view-section hidden">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Asisten Input ARKAS Resmi (Mode Salin 1-Klik)</h3>
+                <p class="muted">Klik ikon salin di samping kode/uraian untuk mempercepat input ke aplikasi desktop ARKAS, lalu centang progresnya</p>
+              </div>
+              <div class="btn-group">
+                <div class="segmented" id="asistenMonthMode">
+                  <button type="button" class="seg-btn active" data-asisten-mode="filled">Bulan Terisi Saja</button>
+                  <button type="button" class="seg-btn" data-asisten-mode="all">Semua 12 Bulan</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="progress-banner">
+              <div class="progress-banner-text">
+                <strong>Progres Input ke Aplikasi ARKAS Resmi</strong>
+                <span id="asistenProgressLabel">0 / 0 item selesai (0%)</span>
+              </div>
+              <div class="progress-track">
+                <div id="asistenProgressBar" class="progress-fill" style="width:0%"></div>
+              </div>
+            </div>
+
+            <div class="table-toolbar wrap">
+              <input type="search" id="searchAsistenInput" class="input-search" placeholder="Cari kegiatan, rekening, atau uraian barang..." />
+              <select id="filterAsistenStatus" class="input-select">
+                <option value="ALL">Semua Progres</option>
+                <option value="BELUM">Belum Diinput ke ARKAS</option>
+                <option value="YA">Sudah Diinput ke ARKAS</option>
+              </select>
+            </div>
+
+            <div id="asistenListContainer" class="asisten-list"></div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             VIEW 7: PANEL ADMIN (PERSETUJUAN SEKOLAH)
+             ===================================================== -->
+        <section id="view-admin" class="view-section hidden">
+          <div class="card">
+            <div class="card-header wrap">
+              <div>
+                <h3>Manajemen &amp; Persetujuan Akun Sekolah</h3>
+                <p class="muted">Setujui sekolah pendaftar baru dari status pending menjadi aktif</p>
+              </div>
+              <button type="button" id="btnReloadAdminUsers" class="btn btn-secondary btn-sm">Muat Ulang Daftar</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>NPSN</th>
+                    <th>Nama Sekolah &amp; Kecamatan</th>
+                    <th>Status / Murid / Pagu</th>
+                    <th>Kepala Sekolah &amp; Bendahara</th>
+                    <th>Role</th>
+                    <th>Status Akun</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyAdminUsers"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       OVERLAY LAYAR PENUH: KATALOG BELANJA ONLINE & CHECKOUT
+       ========================================================= -->
+  <div id="catalogOverlay" class="fullscreen-overlay hidden">
+    <div class="catalog-shell">
+      <header class="catalog-topbar">
+        <div class="catalog-topbar-left">
+          <button type="button" id="btnCloseCatalog" class="btn btn-secondary btn-sm">&larr; Tutup Katalog</button>
+          <div>
+            <h2>Katalog Belanja Anggaran ARKAS</h2>
+            <p class="muted">Alur: 1. Pilih Program Kegiatan &rarr; 2. Belanja Barang ke Keranjang &rarr; 3. Checkout Kolektif</p>
+          </div>
+        </div>
+        <div class="catalog-steps">
+          <button type="button" class="step-pill active" data-cat-step="1">1. Pilih Kegiatan</button>
+          <button type="button" class="step-pill" data-cat-step="2">2. Katalog Barang</button>
+          <button type="button" class="step-pill" data-cat-step="3">3. Keranjang &amp; Checkout (<span id="cartCountPill">0</span>)</button>
+        </div>
+      </header>
+
+      <!-- STEP 1: PILIH KEGIATAN -->
+      <div id="catStep1" class="catalog-body">
+        <div class="catalog-toolbar wrap">
+          <div class="segmented" id="catKegScope">
+            <button type="button" class="seg-btn active" data-keg-scope="prioritas">Sering Dipakai SD (37)</button>
+            <button type="button" class="seg-btn" data-keg-scope="all">Semua Kegiatan (162)</button>
+          </div>
+          <select id="catKegStandar" class="input-select">
+            <option value="">Semua Standar Pendidikan</option>
+          </select>
+          <input type="search" id="catKegSearch" class="input-search flex-1" placeholder="Cari kode atau uraian kegiatan (mis. ATK, Buku, Honor, Listrik)..." />
+        </div>
+        <div id="catKegiatanGrid" class="kegiatan-grid"></div>
+      </div>
+
+      <!-- STEP 2: ETALASE KATALOG BARANG SSH -->
+      <div id="catStep2" class="catalog-body hidden">
+        <div class="selected-keg-banner">
+          <div>
+            <span class="badge badge-info" id="activeKegCode">-</span>
+            <strong id="activeKegTitle">Belum memilih kegiatan</strong>
+            <small id="activeKegSub" class="muted"></small>
+          </div>
+          <div class="btn-group">
+            <button type="button" id="btnChangeKeg" class="btn btn-secondary btn-sm">Ganti Kegiatan</button>
+            <button type="button" id="btnOpenManualItem" class="btn btn-soft btn-sm">+ Tambah Item Manual</button>
+            <button type="button" id="btnGoCheckout" class="btn btn-primary btn-sm">Lihat Keranjang (<span id="cartCountBtn">0</span>)</button>
+          </div>
+        </div>
+
+        <div class="catalog-shop-layout">
+          <!-- FILTER PANEL KIRI -->
+          <aside class="catalog-filter-panel">
+            <div class="filter-block">
+              <label>Mode Tampilan Barang</label>
+              <div class="segmented vertical" id="catBrgScope">
+                <button type="button" class="seg-btn active" data-brg-scope="prioritas">Barang Populer SD (61)</button>
+                <button type="button" class="seg-btn" data-brg-scope="all">Semua Katalog SSH</button>
+              </div>
+            </div>
+
+            <div class="filter-block">
+              <label for="catJenisBelanja">Jenis Belanja</label>
+              <select id="catJenisBelanja" class="input-select full">
+                <option value="Semua">Semua (Operasi &amp; Modal)</option>
+                <option value="Operasi">Belanja Operasi (5.1)</option>
+                <option value="Modal">Belanja Modal (5.2)</option>
+              </select>
+            </div>
+
+            <div class="filter-block">
+              <label for="catRekeningSearch">Filter Rekening Belanja</label>
+              <input type="search" id="catRekeningSearch" class="input-search full mb-8" placeholder="Filter daftar rekening..." />
+              <div id="catRekeningList" class="rekening-scroll-list"></div>
+            </div>
+          </aside>
+
+          <!-- ETALASE BARANG TENGAH -->
+          <div class="catalog-products-area">
+            <div class="catalog-toolbar wrap">
+              <input type="search" id="catBarangSearch" class="input-search flex-1" placeholder="Ketik nama barang / jasa lalu tekan Enter atau klik Cari (mis. Kertas HVS, Spidol, Snack)..." />
+              <button type="button" id="btnSearchBarang" class="btn btn-primary btn-sm">Cari di SSH</button>
+            </div>
+            <div id="catBarangMeta" class="muted mb-8"></div>
+            <div id="catBarangGrid" class="product-grid"></div>
+            <div id="catPagination" class="pagination-bar"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: CHECKOUT KERANJANG KOLEKTIF -->
+      <div id="catStep3" class="catalog-body hidden">
+        <div class="checkout-topbar">
+          <div class="form-group inline-group">
+            <label for="checkoutPengusul">Nama Pengusul / Unit</label>
+            <input type="text" id="checkoutPengusul" placeholder="Mis. Guru Kelas 4 / Bendahara / Tim UKS" />
+          </div>
+          <div class="btn-group">
+            <button type="button" id="btnApplyMaxPrices" class="btn btn-soft btn-sm">Samakan Semua ke Batas Maksimal SSH</button>
+            <button type="button" id="btnCopyMonthPattern" class="btn btn-secondary btn-sm">Salin Pola Bulan Item #1 ke Semua</button>
+            <button type="button" id="btnBackToShop" class="btn btn-secondary btn-sm">+ Tambah Barang Lagi</button>
+          </div>
+        </div>
+
+        <div id="checkoutItemsContainer" class="checkout-list"></div>
+
+        <div class="checkout-footer">
+          <div class="checkout-summary-nums">
+            <div><span>Total Keranjang Ini</span><strong id="checkoutCartTotal">Rp 0</strong></div>
+            <div><span>Estimasi Sisa Pagu Setelah Simpan</span><strong id="checkoutRemainPagu">Rp 0</strong></div>
+          </div>
+          <div id="checkoutWarnings" class="checkout-warnings"></div>
+          <button type="button" id="btnSubmitCheckout" class="btn btn-primary btn-lg">+ Masukkan Semua ke Draft RKAS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL-MODAL PENDUKUNG
+       ========================================================= -->
+
+  <!-- MODAL TAMBAH ITEM MANUAL KE KERANJANG -->
+  <div id="modalManualItem" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Tambah Item Manual ke Keranjang</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalManualItem">&times;</button>
+      </div>
+      <form id="formManualItem" class="modal-body">
+        <div class="form-group">
+          <label for="manualJenis">Jenis Belanja</label>
+          <select id="manualJenis" class="input-select full">
+            <option value="Operasi">Operasi (5.1)</option>
+            <option value="Modal">Modal (5.2)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="manualRekening">Rekening Belanja</label>
+          <select id="manualRekening" class="input-select full" required></select>
+        </div>
+        <div class="form-group">
+          <label for="manualUraian">Uraian Barang / Jasa (Ketik Manual)</label>
+          <input type="text" id="manualUraian" placeholder="Contoh: Fotocopy Soal Sumatif Akhir Semester" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="manualSatuan">Satuan</label>
+            <input type="text" id="manualSatuan" placeholder="Contoh: lembar, bulan, paket" required />
+          </div>
+          <div class="form-group">
+            <label for="manualHarga">Perkiraan Harga Satuan (Rp)</label>
+            <input type="number" id="manualHarga" min="0" step="1" placeholder="250" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modalManualItem">Batal</button>
+          <button type="submit" class="btn btn-primary">+ Masuk Keranjang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CRUD RKJP -->
+  <div id="modalRkjp" class="modal hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="modalRkjpTitle">Tambah Baris Lembar Kerja RKJP</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalRkjp">&times;</button>
+      </div>
+      <form id="formRkjp" class="modal-body">
+        <input type="hidden" id="rkjpId" />
+        <div class="form-group">
+          <label for="rkjpRekomSelect">Tarik dari Rekomendasi Prioritas (Opsional)</label>
+          <select id="rkjpRekomSelect" class="input-select full"></select>
+        </div>
+        <div id="rkjpInspirasiBox" class="info-box hidden"></div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="rkjpNo">Nomor Urut</label>
+            <input type="text" id="rkjpNo" placeholder="Otomatis jika dikosongkan" />
+          </div>
+          <div class="form-group">
+            <label for="rkjpBiaya">Apakah Kegiatan Membutuhkan Biaya?</label>
+            <select id="rkjpBiaya" class="input-select full">
+              <option value="Ya">Ya</option>
+              <option value="Tidak">Tidak</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="rkjpIdentifikasi">Identifikasi</label>
+          <input type="text" id="rkjpIdentifikasi" required placeholder="Indikator prioritas yang dibenahi" />
+        </div>
+        <div class="form-group">
+          <label for="rkjpAkar">Akar Masalah</label>
+          <input type="text" id="rkjpAkar" required placeholder="Akar masalah dari Rapor Pendidikan" />
+        </div>
+        <div class="form-group">
+          <label for="rkjpBenahi">Kegiatan Benahi</label>
+          <textarea id="rkjpBenahi" rows="2" required placeholder="Kegiatan utama untuk menyelesaikan akar masalah"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="rkjpImplementasi">Penjelasan Implementasi Kegiatan</label>
+          <textarea id="rkjpImplementasi" rows="3" required placeholder="Rincian langkah implementasi konkret di sekolah"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modalRkjp">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan RKJP</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CRUD ARKAS PBD -->
+  <div id="modalArkasPbd" class="modal hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="modalArkasPbdTitle">Tambah Rincian Lembar Kerja ARKAS PBD</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalArkasPbd">&times;</button>
+      </div>
+      <form id="formArkasPbd" class="modal-body">
+        <input type="hidden" id="apId" />
+        <div class="form-group">
+          <label for="apRkjpSelect">Pilih Kegiatan RKJP (Membutuhkan Biaya = Ya)</label>
+          <select id="apRkjpSelect" class="input-select full" required></select>
+        </div>
+        <div class="form-group">
+          <label for="apKegiatanSelect">Kode &amp; Uraian Kegiatan ARKAS</label>
+          <select id="apKegiatanSelect" class="input-select full" required></select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="apJenisBelanja">Jenis Belanja</label>
+            <select id="apJenisBelanja" class="input-select full">
+              <option value="Operasi">Operasi (5.1)</option>
+              <option value="Modal">Modal (5.2)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="apRekeningSelect">Kode Rekening Belanja</label>
+            <select id="apRekeningSelect" class="input-select full" required></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Uraian Barang / Jasa</label>
+          <div class="input-row">
+            <input type="text" id="apUraian" placeholder="Ketik uraian atau cari di SSH..." required />
+            <button type="button" id="btnPickSshForArkas" class="btn btn-soft btn-sm">Cari SSH</button>
+          </div>
+          <input type="hidden" id="apIdBarang" value="MANUAL" />
+          <small id="apSshHint" class="muted">Mode: MANUAL (atau pilih dari SSH untuk isi otomatis harga batas atas)</small>
+          <div id="apSshResults" class="mini-ssh-list hidden"></div>
+        </div>
+        <div class="form-grid-4">
+          <div class="form-group">
+            <label for="apBulan">Bulan Dianggarkan</label>
+            <input type="text" id="apBulan" placeholder="Mis. Jan, Jul" required />
+          </div>
+          <div class="form-group">
+            <label for="apJumlah">Jumlah</label>
+            <input type="number" id="apJumlah" min="1" step="1" value="1" required />
+          </div>
+          <div class="form-group">
+            <label for="apSatuan">Satuan</label>
+            <input type="text" id="apSatuan" placeholder="rim / paket" required />
+          </div>
+          <div class="form-group">
+            <label for="apHarga">Harga Satuan (Rp)</label>
+            <input type="number" id="apHarga" min="0" step="1" value="0" required />
+          </div>
+        </div>
+        <div class="info-box">Total Perkiraan: <strong id="apTotalPreview">Rp 0</strong></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modalArkasPbd">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan ARKAS PBD</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL KIRIM ARKAS PBD KE DRAFT KK (PECAH BULAN) -->
+  <div id="modalPushDraft" class="modal hidden">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <h3>Kirim Item PBD ke Draft Kertas Kerja ARKAS</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalPushDraft">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="pushPengusul">Nama Pengusul</label>
+          <input type="text" id="pushPengusul" value="Tim PBD Sekolah" />
+        </div>
+        <p class="muted mb-8">Atur distribusi volume per bulan (Jan–Des) untuk setiap item sebelum digabung ke Draft KK ARKAS:</p>
+        <div id="pushDraftItemsWrap" class="checkout-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary modal-close" data-close="modalPushDraft">Batal</button>
+        <button type="button" id="btnConfirmPushDraft" class="btn btn-success">Kirim ke Draft RKAS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EDIT BARIS DRAFT KK -->
+  <div id="modalEditDraft" class="modal hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>Edit Baris Draft Kertas Kerja ARKAS</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalEditDraft">&times;</button>
+      </div>
+      <form id="formEditDraft" class="modal-body">
+        <input type="hidden" id="editDraftId" />
+        <div class="form-group">
+          <label>Uraian Barang / Jasa</label>
+          <input type="text" id="editDraftUraian" required />
+        </div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label>Satuan</label>
+            <input type="text" id="editDraftSatuan" required />
+          </div>
+          <div class="form-group">
+            <label>Harga Satuan (Rp)</label>
+            <input type="number" id="editDraftHarga" min="0" required />
+          </div>
+          <div class="form-group">
+            <label>Catatan Pengusul</label>
+            <input type="text" id="editDraftPengusul" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Distribusi Volume 12 Bulan</label>
+          <div id="editDraftMonthsGrid" class="months-12-grid"></div>
+        </div>
+        <div class="info-box">Total Anggaran Baris: <strong id="editDraftTotalPreview">Rp 0</strong></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modalEditDraft">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL IMPOR EXCEL RAPOR PENDIDIKAN -->
+  <div id="modalImportRapor" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Impor File Excel Rapor Pendidikan</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalImportRapor">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted mb-8">Unggah file unduhan Rapor Pendidikan (<code>.xlsx</code>). Sistem otomatis membaca tab Laporan Rapor dan Rekomendasi Prioritas lalu menyimpannya untuk NPSN sekolah Anda.</p>
+        <div class="form-group">
+          <input type="file" id="fileImportRapor" accept=".xlsx,.xls" />
+        </div>
+        <div id="importPreviewBox" class="info-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary modal-close" data-close="modalImportRapor">Batal</button>
+        <button type="button" id="btnExecImportRapor" class="btn btn-primary" disabled>Simpan ke Database</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PROFIL SEKOLAH -->
+  <div id="modalProfile" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Profil Sekolah &amp; Penanda Tangan</h3>
+        <button type="button" class="icon-btn modal-close" data-close="modalProfile">&times;</button>
+      </div>
+      <form id="formProfile" class="modal-body">
+        <div id="profileStaticInfo" class="info-box mb-12"></div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="profKepsek">Nama Kepala Sekolah</label>
+            <input type="text" id="profKepsek" required />
+          </div>
+          <div class="form-group">
+            <label for="profNipKepsek">NIP Kepala Sekolah</label>
+            <input type="text" id="profNipKepsek" />
+          </div>
+          <div class="form-group">
+            <label for="profBendahara">Nama Bendahara</label>
+            <input type="text" id="profBendahara" required />
+          </div>
+          <div class="form-group">
+            <label for="profNipBendahara">NIP Bendahara</label>
+            <input type="text" id="profNipBendahara" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="profNewPass">Kata Sandi Baru (Kosongkan jika tidak diubah)</label>
+          <input type="password" id="profNewPass" placeholder="Opsional" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modalProfile">Tutup</button>
+          <button type="submit" class="btn btn-primary">Simpan Profil</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DRAWER PANDUAN REGULASI BOS -->
+  <div id="drawerPanduan" class="drawer-backdrop hidden">
+    <div class="drawer-panel">
+      <div class="modal-header">
+        <div>
+          <h3>Panduan Regulasi Dana BOSP</h3>
+          <p class="muted">Acuan Permendikdasmen Nomor 8 Tahun 2026</p>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close="drawerPanduan">&times;</button>
+      </div>
+      <div class="drawer-body">
+        <input type="search" id="searchPanduanInput" class="input-search full mb-12" placeholder="Cari aturan (mis. honor, buku, larangan, sarpras)..." />
+        <div id="panduanCardsList" class="panduan-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="export.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
