@@ -1,12 +1,13 @@
 /**
  * ============================================================================
- * MODUL KATALOG BELANJA ONLINE ANGGARAN & CHECKOUT KOLEKTIF — PBD ARKAS
- * - Step 1: Wajib pilih Program Kegiatan dahulu (37 prioritas SD terdepan)
- * - Step 2: Etalase Barang SSH (61 prioritas terdepan, filter rekening,
- *           pencarian on-demand) + Tambah Item Manual + Mini Keranjang Live
- * - Step 3: Checkout Kolektif (Samakan Harga Maksimal SSH, Preset 12 Bulan,
- *           Salin Pola Item #1, Estimasi Sisa Pagu & Soft Warning)
- * - Plus : Modal Kirim Item Lembar Kerja ARKAS PBD ke Draft KK (Pecah 12 Bln)
+ * MODUL KATALOG BELANJA ONLINE ANGGARAN & CHECKOUT KOLEKTIF — PBD ARKAS v2.0
+ * - Step 1: Wajib pilih Program Kegiatan dahulu + Tombol Bintang Populer (★/☆)
+ * - Step 2: Etalase Barang SSH + Filter Rekening + Tombol Bintang (★/☆)
+ *           + Panel Item Manual + Mini Keranjang Live
+ * - Step 3: Checkout Kolektif (Mode Draft RKAS & Mode Sinkron RKJP -> ARKAS -> Draft)
+ *           + Samakan Harga Maksimal SSH, Preset 12 Bulan, Estimasi Pagu
+ * - Plus  : Modal Kirim Item Lembar Kerja ARKAS PBD ke Draft KK (Pecah 12 Bln)
+ *           + Sinkronisasi Auto-Populer & Dialog Konfirmasi Modern
  * ============================================================================
  */
 window.PBDCatalog = (() => {
@@ -15,14 +16,16 @@ window.PBDCatalog = (() => {
     'vol_jul', 'vol_agu', 'vol_sep', 'vol_okt', 'vol_nov', 'vol_des'
   ];
   const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const STAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 
   let ctx = null; // Dihubungkan oleh app.js saat init(context)
 
   const state = {
     step: 1,
-    kegMode: 'PRIORITAS', // 'PRIORITAS' | 'ALL'
+    rkjpContext: null,      // null = Mode Draft KK | { id_rkjp, no, identifikasi, kegiatan_benahi, penjelasan_implementasi_kegiatan }
+    kegMode: 'PRIORITAS',   // 'PRIORITAS' | 'ALL'
     selectedKeg: null,
-    jenisBelanja: 'Semua', // 'Semua' | 'Operasi' | 'Modal'
+    jenisBelanja: 'Semua',  // 'Semua' | 'Operasi' | 'Modal'
     showAllRek: false,
     selectedRek: '',
     searchKeyword: '',
@@ -32,8 +35,8 @@ window.PBDCatalog = (() => {
     searchMode: 'PRIORITAS', // 'PRIORITAS' | 'SEARCH'
     products: [],
     priorityProductsCache: null,
-    cart: [], // Array of item objects
-    pushDraftItems: [] // Untuk modal Kirim ARKAS PBD -> Draft KK
+    cart: [],
+    pushDraftItems: []
   };
 
   const $ = (id) => document.getElementById(id);
@@ -55,16 +58,26 @@ window.PBDCatalog = (() => {
     return Number.isFinite(n) && n >= 0 ? n : 0;
   }
 
+  async function askConfirm(opts) {
+    if (ctx && typeof ctx.confirmDialog === 'function') {
+      return await ctx.confirmDialog(opts);
+    }
+    return window.confirm(opts.message || 'Lanjutkan tindakan ini?');
+  }
+
   function init(appContext) {
     ctx = appContext;
     bindEvents();
+  }
+
+  function invalidatePriorityCache() {
+    state.priorityProductsCache = null;
   }
 
   /* ==========================================================================
      BINDING EVENTS
      ========================================================================== */
   function bindEvents() {
-    // Stepper klik langsung
     document.querySelectorAll('.step-pill').forEach(btn => {
       btn.addEventListener('click', () => {
         const target = Number(btn.dataset.catStep);
@@ -151,13 +164,21 @@ window.PBDCatalog = (() => {
     $('btnAddManualToCart')?.addEventListener('click', handleAddManualItem);
 
     // Mini cart
-    $('btnClearCart')?.addEventListener('click', () => {
+    $('btnClearCart')?.addEventListener('click', async () => {
       if (state.cart.length === 0) return;
-      if (!confirm('Kosongkan seluruh item di keranjang belanja?')) return;
+      const ok = await askConfirm({
+        title: 'Kosongkan Keranjang Belanja?',
+        message: `Seluruh ${state.cart.length} item yang sudah dikumpulkan di keranjang akan dihapus.`,
+        okText: 'Ya, Kosongkan',
+        tone: 'warning'
+      });
+      if (!ok) return;
       state.cart = [];
       renderMiniCart();
       updateCartBadges();
+      renderProductGrid();
     });
+
     $('btnGoCheckout')?.addEventListener('click', () => {
       if (state.cart.length === 0) return;
       goToStep(3);
@@ -176,21 +197,44 @@ window.PBDCatalog = (() => {
   }
 
   /* ==========================================================================
-     BUKA KATALOG BELANJA ONLINE
+     BUKA KATALOG BELANJA ONLINE (MODE DRAFT KK / MODE BLOK RKJP)
      ========================================================================== */
-  function openCatalog() {
+  function openCatalog(rkjpContext = null) {
     if (!ctx || !ctx.getMaster()) return;
-    const kegs = ctx.getMaster().referensi_reguler || [];
-    const prioCount = kegs.filter(k => k.is_prioritas).length;
-    const prioBtn = document.querySelector('#catKegFilterTabs [data-keg-mode="PRIORITAS"]');
-    const allBtn = document.querySelector('#catKegFilterTabs [data-keg-mode="ALL"]');
-    if (prioBtn) prioBtn.textContent = `Sering Digunakan SD (${prioCount})`;
-    if (allBtn) allBtn.textContent = `Semua Kegiatan BOS (${kegs.length})`;
 
-    // Default nama pengusul dari sesi terakhir atau nama bendahara/user
+    const prevKey = state.rkjpContext ? state.rkjpContext.id_rkjp : 'DRAFT_KK';
+    const nextKey = rkjpContext ? rkjpContext.id_rkjp : 'DRAFT_KK';
+    if (prevKey !== nextKey) {
+      // Cegah keranjang dari konteks RKJP lain tercampur
+      state.cart = [];
+      state.selectedKeg = null;
+    }
+    state.rkjpContext = rkjpContext || null;
+
+    updateKegiatanTabCounters();
+    renderRkjpContextBanner();
+
     const savedPengusul = localStorage.getItem('pbd_last_pengusul') || '';
-    if ($('checkoutPengusul') && !$('checkoutPengusul').value) {
-      $('checkoutPengusul').value = savedPengusul || '';
+    if ($('checkoutPengusul')) {
+      if (state.rkjpContext) {
+        $('checkoutPengusul').value = savedPengusul || 'Tim PBD Sekolah';
+      } else if (!$('checkoutPengusul').value) {
+        $('checkoutPengusul').value = savedPengusul || '';
+      }
+    }
+
+    const submitBtn = $('btnSubmitCheckout');
+    if (submitBtn) {
+      submitBtn.textContent = state.rkjpContext
+        ? '+ Simpan ke Lembar Kerja ARKAS & Draft RKAS'
+        : '+ Masukkan Semua ke Draft RKAS';
+    }
+
+    const titleEl = $('catalogModalTitle');
+    if (titleEl) {
+      titleEl.textContent = state.rkjpContext
+        ? 'Katalog Belanja PBD (Sinkron ARKAS & Draft RKAS)'
+        : 'Katalog Belanja Anggaran RKAS';
     }
 
     $('modalCatalog')?.classList.remove('hidden');
@@ -201,6 +245,45 @@ window.PBDCatalog = (() => {
 
   function closeCatalog() {
     $('modalCatalog')?.classList.add('hidden');
+  }
+
+  function renderRkjpContextBanner() {
+    const b1 = $('catRkjpContextBanner');
+    const b2 = $('catalogRkjpContextBanner');
+    const activeBanner = b1 || b2;
+    if (!activeBanner) return;
+
+    if (!state.rkjpContext) {
+      if (b1) b1.classList.add('hidden');
+      if (b2) b2.classList.add('hidden');
+      return;
+    }
+
+    const r = state.rkjpContext;
+    const label = `RKJP #${r.no || '-'} — ${r.kegiatan_benahi || r.identifikasi || '-'}`;
+
+    if (b1) {
+      b1.classList.remove('hidden');
+      if ($('catRkjpContextTitle')) $('catRkjpContextTitle').textContent = label;
+    } else if (b2) {
+      b2.classList.remove('hidden');
+      b2.innerHTML = `
+        <div class="cat-rkjp-banner-inner">
+          <span class="badge badge-success">MODE BELANJA PBD (RKJP)</span>
+          <strong>${esc(label)}</strong>
+          <span class="muted">Item yang di-checkout otomatis tersimpan ke Lembar Kerja ARKAS &amp; langsung masuk ke Draft Kertas Kerja RKAS.</span>
+        </div>
+      `;
+    }
+  }
+
+  function updateKegiatanTabCounters() {
+    const kegs = (ctx.getMaster() && ctx.getMaster().referensi_reguler) || [];
+    const prioCount = kegs.filter(k => k.is_prioritas).length;
+    const prioBtn = document.querySelector('#catKegFilterTabs [data-keg-mode="PRIORITAS"]');
+    const allBtn = document.querySelector('#catKegFilterTabs [data-keg-mode="ALL"]');
+    if (prioBtn) prioBtn.textContent = `Sering Digunakan SD (${prioCount})`;
+    if (allBtn) allBtn.textContent = `Semua Kegiatan BOS (${kegs.length})`;
   }
 
   function goToStep(stepNum) {
@@ -215,7 +298,9 @@ window.PBDCatalog = (() => {
     const subtitles = {
       1: 'Langkah 1: Pilih Program Kegiatan terlebih dahulu sebelum memilih barang',
       2: 'Langkah 2: Kumpulkan barang SSH atau item manual ke keranjang belanja',
-      3: 'Langkah 3: Atur harga, pecah volume 12 bulan, lalu masukkan ke Draft RKAS'
+      3: state.rkjpContext
+        ? 'Langkah 3: Atur harga & bulan, lalu simpan otomatis ke Lembar Kerja ARKAS & Draft RKAS'
+        : 'Langkah 3: Atur harga, pecah volume 12 bulan, lalu masukkan ke Draft RKAS'
     };
     if ($('catalogStepSubtitle')) $('catalogStepSubtitle').textContent = subtitles[stepNum] || '';
 
@@ -233,13 +318,119 @@ window.PBDCatalog = (() => {
   }
 
   /* ==========================================================================
-     STEP 1: PEMILIH PROGRAM KEGIATAN (WAJIB)
+     TOGGLE BINTANG POPULER (★/☆) & SINKRONISASI AUTO-POPULER LOKAL
+     ========================================================================== */
+  async function handleToggleStar(tipe, kodeKunci, kodeRekening, labelRingkas, btnEl) {
+    if (!kodeKunci || kodeKunci === 'MANUAL') return;
+    if (btnEl) btnEl.disabled = true;
+
+    try {
+      const res = await ctx.apiCall('togglePrioritas', {
+        tipe,
+        kode_kunci: kodeKunci,
+        kode_rekening: kodeRekening || '',
+        label_ringkas: labelRingkas || kodeKunci
+      }, false);
+
+      const isPrio = !!res.is_prioritas;
+      const master = ctx.getMaster();
+
+      if (tipe === 'KEGIATAN' && master && Array.isArray(master.referensi_reguler)) {
+        const target = master.referensi_reguler.find(k => k.kode_kegiatan === kodeKunci);
+        if (target) {
+          target.is_prioritas = isPrio;
+          target.urutan_prioritas = isPrio ? 500 : 9999;
+        }
+        master.referensi_reguler.sort((a, b) => (a.urutan_prioritas - b.urutan_prioritas) || a.kode_kegiatan.localeCompare(b.kode_kegiatan));
+        updateKegiatanTabCounters();
+        renderKegiatanGrid();
+      } else if (tipe === 'REKENING' && master) {
+        const updateList = (arr) => {
+          const t = (arr || []).find(r => r.kode_rekening === kodeKunci);
+          if (t) {
+            t.is_prioritas = isPrio;
+            t.urutan_prioritas = isPrio ? 500 : 9999;
+          }
+          (arr || []).sort((a, b) => (a.urutan_prioritas - b.urutan_prioritas) || a.kode_rekening.localeCompare(b.kode_rekening));
+        };
+        updateList(master.rekening_operasi);
+        updateList(master.rekening_modal);
+        renderRekeningSidebar();
+        populateManualRekeningSelect();
+      } else if (tipe === 'BARANG') {
+        state.priorityProductsCache = null;
+        const prod = state.products.find(p => p.id_barang === kodeKunci);
+        if (prod) {
+          prod.is_prioritas = isPrio;
+          prod.urutan_prioritas = isPrio ? 500 : 9999;
+        }
+        if (state.searchMode === 'PRIORITAS' && !isPrio) {
+          state.products = state.products.filter(p => p.id_barang !== kodeKunci);
+        }
+        renderProductGrid();
+      }
+
+      ctx.toast(
+        isPrio
+          ? `★ "${labelRingkas || kodeKunci}" ditambahkan ke daftar populer.`
+          : `"${labelRingkas || kodeKunci}" dilepas dari daftar populer.`,
+        isPrio ? 'success' : 'info'
+      );
+    } catch (err) {
+      ctx.toast('Gagal mengubah status populer: ' + err.message, 'error');
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
+  function syncAutoPopulerLocal(items) {
+    const master = ctx.getMaster();
+    if (!master || !Array.isArray(items) || items.length === 0) return;
+
+    let touchedKeg = false;
+    let touchedRek = false;
+
+    items.forEach(it => {
+      if (it.kode_kegiatan && Array.isArray(master.referensi_reguler)) {
+        const k = master.referensi_reguler.find(x => x.kode_kegiatan === it.kode_kegiatan);
+        if (k && !k.is_prioritas) {
+          k.is_prioritas = true;
+          k.urutan_prioritas = 500;
+          touchedKeg = true;
+        }
+      }
+      if (it.kode_rekening) {
+        const allRek = [].concat(master.rekening_operasi || [], master.rekening_modal || []);
+        const r = allRek.find(x => x.kode_rekening === it.kode_rekening);
+        if (r && !r.is_prioritas) {
+          r.is_prioritas = true;
+          r.urutan_prioritas = 500;
+          touchedRek = true;
+        }
+      }
+      if (it.id_barang && it.id_barang !== 'MANUAL') {
+        state.priorityProductsCache = null;
+      }
+    });
+
+    if (touchedKeg) {
+      master.referensi_reguler.sort((a, b) => (a.urutan_prioritas - b.urutan_prioritas) || a.kode_kegiatan.localeCompare(b.kode_kegiatan));
+      updateKegiatanTabCounters();
+    }
+    if (touchedRek) {
+      (master.rekening_operasi || []).sort((a, b) => (a.urutan_prioritas - b.urutan_prioritas) || a.kode_rekening.localeCompare(b.kode_rekening));
+      (master.rekening_modal || []).sort((a, b) => (a.urutan_prioritas - b.urutan_prioritas) || a.kode_rekening.localeCompare(b.kode_rekening));
+    }
+  }
+
+  /* ==========================================================================
+     STEP 1: PEMILIH PROGRAM KEGIATAN (WAJIB + BINTANG POPULER)
      ========================================================================== */
   function renderKegiatanGrid() {
     const grid = $('catKegiatanGrid');
     if (!grid) return;
 
-    const allKeg = ctx.getMaster().referensi_reguler || [];
+    const allKeg = (ctx.getMaster() && ctx.getMaster().referensi_reguler) || [];
     const standar = $('catStandarFilter')?.value || 'ALL';
     const kw = ($('catKegSearch')?.value || '').trim().toLowerCase();
 
@@ -262,12 +453,29 @@ window.PBDCatalog = (() => {
       <article class="keg-card" data-select-keg="${esc(k.kode_kegiatan)}">
         <div class="keg-card-top">
           <span class="badge badge-primary">${esc(k.kode_kegiatan)}</span>
-          ${k.is_prioritas ? '<span class="badge badge-success">Populer SD</span>' : `<span class="badge badge-neutral">${esc(k.program)}</span>`}
+          <div class="keg-card-top-right" style="display:flex;align-items:center;gap:6px">
+            ${k.is_prioritas ? '<span class="badge badge-success">Populer SD</span>' : `<span class="badge badge-neutral">${esc(k.program)}</span>`}
+            <button type="button"
+              class="btn-star star-btn sm ${k.is_prioritas ? 'active' : ''}"
+              data-star-keg="${esc(k.kode_kegiatan)}"
+              title="${k.is_prioritas ? 'Lepas dari Kegiatan Populer' : 'Tandai sebagai Kegiatan Populer'}">
+              ${STAR_SVG}
+            </button>
+          </div>
         </div>
         <h4>${esc(k.uraian)}</h4>
         <p class="muted">${esc(k.program)} &bull; ${esc(k.sub_program)}</p>
       </article>
     `).join('');
+
+    grid.querySelectorAll('[data-star-keg]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const kode = btn.dataset.starKeg;
+        const kegObj = allKeg.find(k => k.kode_kegiatan === kode);
+        handleToggleStar('KEGIATAN', kode, '', kegObj ? kegObj.uraian : kode, btn);
+      });
+    });
 
     grid.querySelectorAll('[data-select-keg]').forEach(card => {
       card.addEventListener('click', () => {
@@ -290,7 +498,7 @@ window.PBDCatalog = (() => {
   }
 
   /* ==========================================================================
-     STEP 2: SIDEBAR REKENING & ETALASE PRODUK SSH + MANUAL
+     STEP 2: SIDEBAR REKENING (+ BINTANG) & ETALASE PRODUK SSH + MANUAL
      ========================================================================== */
   function getFilteredRekeningList() {
     const master = ctx.getMaster();
@@ -329,10 +537,18 @@ window.PBDCatalog = (() => {
     `;
 
     const itemsHtml = list.map(r => `
-      <button type="button" class="rek-item ${state.selectedRek === r.kode_rekening ? 'active' : ''}" data-rek="${esc(r.kode_rekening)}">
-        <small>${esc(r.kode_rekening)} &bull; ${esc(r.jenis_belanja)} ${r.is_prioritas ? '★' : ''}</small>
-        <span>${esc(r.rincian_objek)}</span>
-      </button>
+      <div class="rek-item-row rek-row-wrap ${state.selectedRek === r.kode_rekening ? 'active' : ''}">
+        <button type="button" class="rek-item ${state.selectedRek === r.kode_rekening ? 'active' : ''}" data-rek="${esc(r.kode_rekening)}">
+          <small>${esc(r.kode_rekening)} &bull; ${esc(r.jenis_belanja)}</small>
+          <span>${esc(r.rincian_objek)}</span>
+        </button>
+        <button type="button"
+          class="btn-star star-btn sm ${r.is_prioritas ? 'active' : ''}"
+          data-star-rek="${esc(r.kode_rekening)}"
+          title="${r.is_prioritas ? 'Lepas dari Rekening Populer' : 'Tandai sebagai Rekening Populer'}">
+          ${STAR_SVG}
+        </button>
+      </div>
     `).join('');
 
     wrap.innerHTML = allBtnHtml + itemsHtml;
@@ -343,6 +559,15 @@ window.PBDCatalog = (() => {
         state.searchMode = state.selectedRek ? 'SEARCH' : (state.searchKeyword ? 'SEARCH' : 'PRIORITAS');
         renderRekeningSidebar();
         loadProducts(1);
+      });
+    });
+
+    wrap.querySelectorAll('[data-star-rek]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const kode = btn.dataset.starRek;
+        const rekObj = list.find(r => r.kode_rekening === kode);
+        handleToggleStar('REKENING', kode, kode, rekObj ? rekObj.rincian_objek : kode, btn);
       });
     });
   }
@@ -381,7 +606,9 @@ window.PBDCatalog = (() => {
         state.products = items;
         state.searchTotal = items.length;
         state.searchTotalPages = 1;
-        if (info) info.textContent = `Menampilkan ${items.length} barang populer SD (referensi RKAS 2026). Pilih rekening di kiri atau ketik kata kunci untuk melihat 26.000+ barang SSH lainnya.`;
+        if (info) {
+          info.textContent = `Menampilkan ${items.length} barang populer SD (★). Pilih rekening di kiri atau ketik kata kunci untuk mencari 26.000+ barang SSH lainnya.`;
+        }
       } else {
         const res = await ctx.apiCall('searchBarang', {
           jenis_belanja: state.jenisBelanja,
@@ -436,9 +663,17 @@ window.PBDCatalog = (() => {
       return `
         <article class="product-card">
           <div>
-            <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
-              <span class="badge ${p.jenis_belanja === 'Modal' ? 'badge-warning' : 'badge-info'}">${esc(p.jenis_belanja)}</span>
-              ${p.is_prioritas ? '<span class="badge badge-success">★ Populer</span>' : ''}
+            <div class="product-card-top" style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:6px">
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <span class="badge ${p.jenis_belanja === 'Modal' ? 'badge-warning' : 'badge-info'}">${esc(p.jenis_belanja)}</span>
+                ${p.is_prioritas ? '<span class="badge badge-success">Populer</span>' : ''}
+              </div>
+              <button type="button"
+                class="btn-star star-btn sm ${p.is_prioritas ? 'active' : ''}"
+                data-star-prod="${idx}"
+                title="${p.is_prioritas ? 'Lepas dari Barang Populer' : 'Tandai sebagai Barang Populer'}">
+                ${STAR_SVG}
+              </button>
             </div>
             <div class="product-name">${esc(p.nama_barang)}</div>
             <div class="product-rek" style="margin-top:4px">${esc(p.kode_rekening)}${p.rincian_objek ? ' &bull; ' + esc(p.rincian_objek) : ''}</div>
@@ -456,6 +691,14 @@ window.PBDCatalog = (() => {
         </article>
       `;
     }).join('');
+
+    grid.querySelectorAll('[data-star-prod]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = state.products[Number(btn.dataset.starProd)];
+        if (p) handleToggleStar('BARANG', p.id_barang, p.kode_rekening, p.nama_barang, btn);
+      });
+    });
 
     grid.querySelectorAll('[data-add-prod]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -498,7 +741,7 @@ window.PBDCatalog = (() => {
       existing.vol_jan = num(existing.vol_jan) + 1;
       ctx.toast(`Volume "${p.nama_barang}" ditambah di keranjang.`, 'info');
     } else {
-      const item = {
+      state.cart.push({
         uid: 'C-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
         kode_kegiatan: state.selectedKeg.kode_kegiatan,
         kegiatan_uraian: state.selectedKeg.uraian,
@@ -510,11 +753,10 @@ window.PBDCatalog = (() => {
         satuan: p.satuan || 'Unit',
         harga_satuan: num(p.harga_maksimal || p.harga_barang),
         harga_maksimal: num(p.harga_maksimal || p.harga_barang),
-        sumber_program: 'NON_PRIORITAS',
+        sumber_program: state.rkjpContext ? 'PRIORITAS_PBD' : 'NON_PRIORITAS',
         vol_jan: 1, vol_feb: 0, vol_mar: 0, vol_apr: 0, vol_mei: 0, vol_jun: 0,
         vol_jul: 0, vol_agu: 0, vol_sep: 0, vol_okt: 0, vol_nov: 0, vol_des: 0
-      };
-      state.cart.push(item);
+      });
       ctx.toast(`"${p.nama_barang}" masuk ke keranjang.`, 'success');
     }
 
@@ -553,7 +795,7 @@ window.PBDCatalog = (() => {
       satuan: satuan,
       harga_satuan: harga,
       harga_maksimal: 0,
-      sumber_program: 'NON_PRIORITAS',
+      sumber_program: state.rkjpContext ? 'PRIORITAS_PBD' : 'NON_PRIORITAS',
       vol_jan: 1, vol_feb: 0, vol_mar: 0, vol_apr: 0, vol_mei: 0, vol_jun: 0,
       vol_jul: 0, vol_agu: 0, vol_sep: 0, vol_okt: 0, vol_nov: 0, vol_des: 0
     });
@@ -654,6 +896,7 @@ window.PBDCatalog = (() => {
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">
                 <span class="badge badge-primary">#${idx + 1} &bull; ${esc(c.kode_kegiatan)}</span>
                 <span class="badge badge-neutral">${esc(c.kode_rekening)}</span>
+                ${state.rkjpContext ? '<span class="badge badge-success">PRIORITAS PBD</span>' : ''}
                 ${c.id_barang === 'MANUAL' ? '<span class="badge badge-warning">Item Manual</span>' : '<span class="badge badge-info">SSH</span>'}
                 ${willMerge ? '<span class="badge badge-success">Akan Auto-Merge dengan Draft</span>' : ''}
               </div>
@@ -662,7 +905,7 @@ window.PBDCatalog = (() => {
             </div>
             <div style="display:flex;gap:8px;align-items:center">
               <strong data-item-subtotal="${idx}" style="font-size:15px;color:var(--primary)">${fmtRp(subtotal)}</strong>
-              <button type="button" class="btn btn-ghost btn-xs" data-del-checkout="${idx}" title="Hapus Item">&times; Hapus</button>
+              <button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger)" data-del-checkout="${idx}" title="Hapus Item">&times; Hapus</button>
             </div>
           </div>
 
@@ -694,7 +937,6 @@ window.PBDCatalog = (() => {
       `;
     }).join('');
 
-    // Listeners input harga, satuan, bulan, preset, hapus
     wrap.querySelectorAll('[data-cart-price]').forEach(inp => {
       inp.addEventListener('input', () => {
         const idx = Number(inp.dataset.cartPrice);
@@ -832,30 +1074,61 @@ window.PBDCatalog = (() => {
         return;
       }
       if (c.harga_maksimal > 0 && num(c.harga_satuan) > c.harga_maksimal) {
-        const lanjut = confirm(`Harga "${c.uraian_barang}" (${fmtRp(c.harga_satuan)}) melebihi batas atas SSH (${fmtRp(c.harga_maksimal)}). Tetap simpan sebagai draft?`);
+        const lanjut = await askConfirm({
+          title: 'Harga Melebihi Batas Atas SSH',
+          message: `Harga satuan yang Anda masukkan lebih tinggi dari batas atas SSH (${fmtRp(c.harga_maksimal)}). Tetap simpan sebagai draft?`,
+          detail: `${c.uraian_barang} — Input: ${fmtRp(c.harga_satuan)}`,
+          okText: 'Tetap Simpan',
+          tone: 'warning'
+        });
         if (!lanjut) return;
       }
     }
 
     localStorage.setItem('pbd_last_pengusul', pengusul);
+    const itemsSnapshot = [...state.cart];
 
     try {
-      const res = await ctx.apiCall('checkoutDraftKk', {
-        nama_pengusul: pengusul,
-        items: state.cart
-      }, true, 'Menyimpan & mengelompokkan ke Draft Kertas Kerja RKAS...');
+      if (state.rkjpContext) {
+        // MODE BELANJA DARI BLOK RKJP -> SIMPAN KE LEMBAR KERJA ARKAS + AUTO-MERGE KE DRAFT KK
+        const res = await ctx.apiCall('checkoutArkasPbdAndDraft', {
+          rkjp_context: state.rkjpContext,
+          nama_pengusul: pengusul,
+          items: itemsSnapshot
+        }, true, 'Menyimpan ke Lembar Kerja ARKAS & menggabungkan ke Draft RKAS...');
 
-      ctx.setDraftKk(res.draft_kk_arkas || []);
-      state.cart = [];
-      updateCartBadges();
-      renderMiniCart();
-      closeCatalog();
+        syncAutoPopulerLocal(itemsSnapshot);
+        state.cart = [];
+        state.rkjpContext = null;
+        updateCartBadges();
+        renderMiniCart();
+        closeCatalog();
 
-      const msgParts = [];
-      if (res.created > 0) msgParts.push(`${res.created} item baru ditambahkan`);
-      if (res.merged > 0) msgParts.push(`${res.merged} item otomatis digabung (auto-merge)`);
-      ctx.toast(`Berhasil! ${msgParts.join(', ')} dan tersusun rapi per rekening.`, 'success');
-      ctx.onDataChanged();
+        const msgParts = [`${res.arkas_created} rincian masuk ke Lembar Kerja ARKAS`];
+        if (res.created > 0) msgParts.push(`${res.created} baru di Draft RKAS`);
+        if (res.merged > 0) msgParts.push(`${res.merged} digabung (auto-merge)`);
+        ctx.toast(`Berhasil! ${msgParts.join(', ')}.`, 'success');
+        await ctx.reloadSchoolData();
+      } else {
+        // MODE BELANJA LANGSUNG KE DRAFT KK RKAS
+        const res = await ctx.apiCall('checkoutDraftKk', {
+          nama_pengusul: pengusul,
+          items: itemsSnapshot
+        }, true, 'Menyimpan & mengelompokkan ke Draft Kertas Kerja RKAS...');
+
+        syncAutoPopulerLocal(itemsSnapshot);
+        ctx.setDraftKk(res.draft_kk_arkas || []);
+        state.cart = [];
+        updateCartBadges();
+        renderMiniCart();
+        closeCatalog();
+
+        const msgParts = [];
+        if (res.created > 0) msgParts.push(`${res.created} item baru ditambahkan`);
+        if (res.merged > 0) msgParts.push(`${res.merged} item otomatis digabung (auto-merge)`);
+        ctx.toast(`Berhasil! ${msgParts.join(', ')} dan tersusun rapi per rekening.`, 'success');
+        ctx.onDataChanged();
+      }
     } catch (err) {
       ctx.toast('Gagal menyimpan checkout: ' + err.message, 'error');
     }
@@ -879,7 +1152,6 @@ window.PBDCatalog = (() => {
     } else if (hits.length === 1) {
       vols[hits[0]] = qty;
     } else {
-      // Bagi rata volume jika menyebut beberapa bulan, sisanya taruh di bulan pertama yang disebut
       const per = Math.floor(qty / hits.length);
       let rem = qty - (per * hits.length);
       hits.forEach(mIdx => {
@@ -902,6 +1174,7 @@ window.PBDCatalog = (() => {
         id_arkas: item.id_arkas,
         kode_kegiatan: item.kode_kegiatan,
         kode_rekening: item.kode_rekening,
+        id_barang: item.id_barang || 'MANUAL',
         uraian_barang: item.uraian_barang,
         satuan: item.satuan,
         harga_satuan: num(item.harga_satuan),
@@ -969,12 +1242,14 @@ window.PBDCatalog = (() => {
       }
     }
 
+    const snapshot = [...state.pushDraftItems];
     try {
       const res = await ctx.apiCall('pushArkasToDraft', {
         nama_pengusul: pengusul,
-        items: state.pushDraftItems
+        items: snapshot
       }, true, 'Mengirim item PBD ke Draft Kertas Kerja RKAS...');
 
+      syncAutoPopulerLocal(snapshot);
       $('modalPushDraft')?.classList.add('hidden');
       ctx.toast(`Berhasil mengirim ke Draft RKAS (${res.created} baru, ${res.merged} auto-merge).`, 'success');
       await ctx.reloadSchoolData();
@@ -987,6 +1262,7 @@ window.PBDCatalog = (() => {
     init,
     openCatalog,
     openPushDraftModal,
+    invalidatePriorityCache,
     MONTH_KEYS,
     MONTH_LABELS
   };
