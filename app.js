@@ -1,6 +1,9 @@
 /**
  * ============================================================================
  * APLIKASI UTAMA — PERENCANAAN BERBASIS DATA (PBD) & DRAFT KERTAS KERJA ARKAS
+ * Versi    : 2.0 (Dialog Konfirmasi Modern, Multi-Pilih Inspirasi RKJP,
+ *            Blok Otomatis RKJP->ARKAS PBD, Belanja Katalog PBD, Opsi TTD Cetak,
+ *            Profil Pengawas & Komite, Pratinjau Impor Rapor, Tombol Ikon Aksi)
  * Frontend : GitHub Pages (Modular Vanilla JS + Chart.js + SheetJS)
  * Backend  : Google Apps Script Web App
  * Database : Google Sheets (db_arkas — 15 Tab)
@@ -34,13 +37,23 @@
     { kode: '08.', nama: 'Standar Penilaian Pendidikan' }
   ];
 
-  const COPY_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+  // Ikon SVG Tajam
+  const ICONS = {
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+    cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+  };
 
   const appState = {
-    auth: null,        // { npsn, password, tahun_anggaran }
-    user: null,        // profil users_sekolah
-    sekolah: null,     // profil pagu_anggaran
-    master: null,      // referensi_reguler, rekening_operasi, rekening_modal, regulasi_proporsi, panduan_regulasi
+    auth: null,
+    user: null,
+    sekolah: null,
+    master: null,
     schoolData: {
       laporan_rapor: [],
       rekom_prioritas: [],
@@ -51,9 +64,12 @@
     kegMap: {},
     rekMap: {},
     currentView: 'dashboard',
-    activeKkMonth: 'ALL', // 'ALL' atau 0..11
+    activeKkMonth: 'ALL',
     panduanCategory: 'ALL',
     adminUsers: [],
+    pendingPrintTask: null,    // { docType: 'rkjp'|'arkas_pbd', format: 'pdf'|'excel' }
+    pendingImportRapor: null,  // hasil parse Excel sebelum konfirmasi simpan
+    currentInspirasiItems: [], // butir inspirasi aktif pada modal RKJP
     charts: {
       dashMonthly: null,
       kkMonthly: null,
@@ -64,7 +80,7 @@
   const $ = (id) => document.getElementById(id);
 
   /* ==========================================================================
-     UTILITIES (FORMAT, TOAST, LOADING, CLIPBOARD, API)
+     UTILITIES (FORMAT, TOAST, LOADING, CLIPBOARD, MODERN CONFIRM, API)
      ========================================================================== */
   function esc(val) {
     return String(val == null ? '' : val)
@@ -107,9 +123,80 @@
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.25s ease';
       setTimeout(() => el.remove(), 260);
-    }, 3400);
+    }, 3500);
   }
   window.PBDToast = toast;
+
+  /**
+   * Dialog Konfirmasi Modern (menggantikan 100% confirm() bawaan browser)
+   */
+  let activeConfirmResolver = null;
+
+  function confirmDialog({
+    title = 'Konfirmasi Tindakan',
+    message = 'Apakah Anda yakin ingin melanjutkan?',
+    detail = '',
+    okText = 'Ya, Lanjutkan',
+    cancelText = 'Batal',
+    tone = 'danger' // 'danger' | 'warning' | 'info' | 'success'
+  } = {}) {
+    return new Promise((resolve) => {
+      const modal = $('modalConfirm');
+      if (!modal) {
+        resolve(window.confirm(message));
+        return;
+      }
+
+      if (activeConfirmResolver) {
+        activeConfirmResolver(false);
+        activeConfirmResolver = null;
+      }
+
+      const iconWrap = $('confirmIconWrap');
+      const titleEl = $('confirmTitle');
+      const msgEl = $('confirmMessage');
+      const detailEl = $('confirmDetailBox');
+      const okBtn = $('btnConfirmOk');
+      const cancelBtn = $('btnConfirmCancel');
+
+      if (titleEl) titleEl.textContent = title;
+      if (msgEl) msgEl.textContent = message;
+      if (detailEl) {
+        if (detail) {
+          detailEl.textContent = detail;
+          detailEl.classList.remove('hidden');
+        } else {
+          detailEl.textContent = '';
+          detailEl.classList.add('hidden');
+        }
+      }
+
+      if (iconWrap) {
+        iconWrap.className = `confirm-icon ${tone}`;
+        iconWrap.innerHTML = tone === 'danger' ? ICONS.trash : (tone === 'success' ? ICONS.check : (tone === 'info' ? ICONS.info : ICONS.warn));
+      }
+
+      if (okBtn) {
+        okBtn.textContent = okText;
+        okBtn.className = `btn ${tone === 'danger' ? 'btn-danger' : (tone === 'success' ? 'btn-success' : 'btn-primary')}`;
+      }
+      if (cancelBtn) cancelBtn.textContent = cancelText;
+
+      const finish = (result) => {
+        modal.classList.add('hidden');
+        activeConfirmResolver = null;
+        resolve(result);
+      };
+
+      activeConfirmResolver = finish;
+      if (okBtn) okBtn.onclick = () => finish(true);
+      if (cancelBtn) cancelBtn.onclick = () => finish(false);
+      modal.onclick = (e) => { if (e.target === modal) finish(false); };
+
+      modal.classList.remove('hidden');
+      okBtn?.focus();
+    });
+  }
 
   async function copyText(text, label = '') {
     const clean = String(text || '').trim();
@@ -133,10 +220,6 @@
     }
   }
 
-  /**
-   * Panggilan API ke Google Apps Script Web App.
-   * Menggunakan Content-Type text/plain agar bebas CORS preflight di GitHub Pages.
-   */
   async function apiCall(action, payload = {}, showLoader = true, loaderText = 'Memproses...') {
     if (showLoader) setLoading(true, loaderText);
     try {
@@ -187,7 +270,6 @@
         const next = cur === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         localStorage.setItem(THEME_KEY, next);
-        // Re-render grafik aktif agar warna teks menyesuaikan tema
         if (appState.master) {
           if (appState.currentView === 'dashboard') renderDashboard();
           if (appState.currentView === 'draft_kk') renderDraftKkMonthlyChart();
@@ -213,6 +295,7 @@
     bindAuthEvents();
     bindNavigationEvents();
     bindModalCloseEvents();
+    bindPrintOptionsEvents();
     bindRaporEvents();
     bindRkjpEvents();
     bindArkasPbdEvents();
@@ -222,12 +305,12 @@
     bindProfilAdminEvents();
     bindPanduanEvents();
 
-    // Hubungkan modul Katalog Belanja Online
     if (window.PBDCatalog) {
       window.PBDCatalog.init({
         apiCall,
         toast,
         fmtRp,
+        confirmDialog,
         getMaster: () => appState.master,
         getSekolah: () => appState.sekolah || {},
         getDraftKk: () => appState.schoolData.draft_kk_arkas || [],
@@ -248,11 +331,17 @@
         $(target)?.classList.add('hidden');
       });
     });
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ['modalRkjp', 'modalArkasPbd', 'modalPushDraft', 'modalEditDraftKk'].forEach(id => {
-          $(id)?.classList.add('hidden');
-        });
+        if (activeConfirmResolver) {
+          activeConfirmResolver(false);
+          return;
+        }
+        [
+          'modalRkjp', 'modalArkasPbd', 'modalPushDraft', 'modalEditDraftKk',
+          'modalPrintOptions', 'modalImportRaporPreview'
+        ].forEach(id => $(id)?.classList.add('hidden'));
         $('drawerPanduan')?.classList.add('hidden');
       }
     });
@@ -329,8 +418,16 @@
       }
     });
 
-    $('btnLogout')?.addEventListener('click', () => {
-      if (!confirm('Keluar dari akun sekolah ini?')) return;
+    $('btnLogout')?.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Keluar dari Akun Sekolah?',
+        message: 'Sesi kerja Anda pada perangkat ini akan diakhiri. Data yang sudah disimpan tetap aman di database.',
+        detail: `${appState.sekolah?.nama_sekolah || ''} (NPSN ${appState.sekolah?.npsn || '-'})`,
+        okText: 'Ya, Keluar',
+        tone: 'warning'
+      });
+      if (!ok) return;
+
       localStorage.removeItem(SESSION_KEY);
       appState.auth = null;
       appState.user = null;
@@ -388,7 +485,6 @@
     appState.master = boot.master || {};
     appState.schoolData = boot.school_data || appState.schoolData;
 
-    // Bangun peta lookup cepat kegiatan & rekening
     appState.kegMap = {};
     (appState.master.referensi_reguler || []).forEach(k => { appState.kegMap[k.kode_kegiatan] = k; });
     appState.rekMap = {};
@@ -421,7 +517,6 @@
     if ($('sidebarTahunBadge')) $('sidebarTahunBadge').textContent = `TA ${s.tahun_anggaran || '2027'}`;
     if ($('sidebarPaguInfo')) $('sidebarPaguInfo').textContent = `Pagu: ${fmtRp(s.pagu)}`;
 
-    // Tampilkan menu admin hanya untuk role === 'admin'
     $('navAdminBtn')?.classList.toggle('hidden', u.role !== 'admin');
   }
 
@@ -503,6 +598,115 @@
   }
 
   /* ==========================================================================
+     MODAL OPSI PENANDATANGAN & CETAK (RKJP & LEMBAR KERJA ARKAS PBD)
+     ========================================================================== */
+  function bindPrintOptionsEvents() {
+    $('btnPrintGoProfil')?.addEventListener('click', () => {
+      $('modalPrintOptions')?.classList.add('hidden');
+      switchView('profil');
+    });
+
+    $('btnProceedPrintOpt')?.addEventListener('click', () => {
+      const task = appState.pendingPrintTask;
+      if (!task) return;
+
+      const signSelection = {
+        pengawas: !!$('sigChkPengawas')?.checked,
+        komite: !!$('sigChkKomite')?.checked,
+        kepsek: !!$('sigChkKepsek')?.checked,
+        bendahara: !!$('sigChkBendahara')?.checked
+      };
+
+      const printOptions = {
+        signers: signSelection,
+        signatories: signSelection,
+        tempat: ($('printOptTempat')?.value || '').trim(),
+        tanggal: ($('printOptTanggal')?.value || '').trim()
+      };
+
+      $('modalPrintOptions')?.classList.add('hidden');
+      appState.pendingPrintTask = null;
+
+      if (task.docType === 'rkjp') {
+        if (task.format === 'pdf') {
+          window.PBDExport.printRkjpPdf(appState.schoolData.lembar_kerja_rkjp, appState.sekolah, appState.user, printOptions);
+        } else {
+          window.PBDExport.exportRkjpExcel(appState.schoolData.lembar_kerja_rkjp, appState.sekolah, appState.user, printOptions);
+        }
+      } else if (task.docType === 'arkas_pbd') {
+        if (task.format === 'pdf') {
+          window.PBDExport.printArkasPbdPdf(
+            appState.schoolData.lembar_kerja_arkas,
+            appState.schoolData.lembar_kerja_rkjp,
+            appState.kegMap,
+            appState.rekMap,
+            appState.sekolah,
+            appState.user,
+            printOptions
+          );
+        } else {
+          window.PBDExport.exportArkasPbdExcel(
+            appState.schoolData.lembar_kerja_arkas,
+            appState.schoolData.lembar_kerja_rkjp,
+            appState.kegMap,
+            appState.rekMap,
+            appState.sekolah,
+            appState.user,
+            printOptions
+          );
+        }
+      }
+    });
+  }
+
+  function openPrintOptionsModal(docType, format) {
+    const list = docType === 'rkjp'
+      ? (appState.schoolData.lembar_kerja_rkjp || [])
+      : (appState.schoolData.lembar_kerja_arkas || []);
+
+    if (list.length === 0) {
+      toast(
+        docType === 'rkjp'
+          ? 'Belum ada data Lembar Kerja RKJP untuk dicetak/diekspor.'
+          : 'Belum ada rincian belanja pada Lembar Kerja ARKAS (Berbasis PBD) untuk dicetak/diekspor.',
+        'warning'
+      );
+      return;
+    }
+
+    appState.pendingPrintTask = { docType, format };
+    const u = appState.user || {};
+
+    const docLabel = docType === 'rkjp' ? 'Lembar Kerja RKJP' : 'Lembar Kerja ARKAS (Berbasis PBD)';
+    const fmtLabel = format === 'pdf' ? 'Cetak / Simpan PDF (A4 Landscape)' : 'Ekspor Excel (.xlsx)';
+
+    if ($('printOptTitle')) $('printOptTitle').textContent = `${fmtLabel} — ${docLabel}`;
+    if ($('printOptSubtitle')) $('printOptSubtitle').textContent = 'Pilih pihak yang menandatangani dokumen. Tempat & tanggal boleh dikosongkan.';
+    if ($('btnProceedPrintOpt')) $('btnProceedPrintOpt').textContent = format === 'pdf' ? 'Buka Pratinjau PDF' : 'Unduh File Excel';
+
+    if ($('sigPreviewPengawas')) {
+      $('sigPreviewPengawas').textContent = u.nama_pengawas
+        ? `${u.nama_pengawas}${u.nip_pengawas ? ' (NIP. ' + u.nip_pengawas + ')' : ''}`
+        : 'Nama dikosongkan (tulis manual)';
+    }
+    if ($('sigPreviewKomite')) {
+      $('sigPreviewKomite').textContent = u.nama_komite || 'Nama dikosongkan (tulis manual)';
+    }
+    if ($('sigPreviewKepsek')) {
+      $('sigPreviewKepsek').textContent = u.kepala_sekolah
+        ? `${u.kepala_sekolah}${u.nip_kepala_sekolah ? ' (NIP. ' + u.nip_kepala_sekolah + ')' : ''}`
+        : '-';
+    }
+    if ($('sigPreviewBendahara')) {
+      $('sigPreviewBendahara').textContent = u.bendahara
+        ? `${u.bendahara}${u.nip_bendahara ? ' (NIP. ' + u.nip_bendahara + ')' : ''}`
+        : '-';
+    }
+
+    $('modalPrintOptions')?.classList.remove('hidden');
+  }
+
+  /* ==========================================================================
      MESIN KALKULASI PAGU, BULANAN & KEPATUHAN JUKNIS PERMENDIKDASMEN 8/2026
      ========================================================================== */
   function computeBudgetMetrics() {
@@ -519,8 +723,7 @@
     rows.forEach(r => {
       const harga = num(r.harga_satuan);
       MONTH_KEYS.forEach((mk, idx) => {
-        const sub = Math.round(num(r[mk]) * harga);
-        monthlyTotals[idx] += sub;
+        monthlyTotals[idx] += Math.round(num(r[mk]) * harga);
       });
       totalUsed += num(r.total_anggaran);
       totalTahap1 += num(r.total_tahap_1);
@@ -532,7 +735,6 @@
     const remaining = pagu - totalUsed;
     const pctUsed = pagu > 0 ? (totalUsed / pagu) * 100 : 0;
 
-    // Hitung kepatuhan berdasarkan tab regulasi_proporsi_bos (Negeri vs Swasta otomatis)
     const rules = (appState.master && appState.master.regulasi_proporsi) || [];
     const compliance = rules.map(rule => {
       let amount = 0;
@@ -553,7 +755,7 @@
           .reduce((s, r) => s + num(r.total_anggaran), 0);
       } else if (rule.dasar_filter === 'tahap_1') {
         amount = totalTahap1;
-        denom = pagu * 0.5; // Dana Tahap I = 50% pagu setahun
+        denom = pagu * 0.5;
       } else if (rule.dasar_filter === 'total_anggaran') {
         amount = totalUsed;
         denom = pagu;
@@ -645,7 +847,7 @@
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Sudah Dianggarkan</div>
-          <div class="kpi-value" style="color:var(--primary)">${fmtRp(m.totalUsed)}</div>
+          <div class="kpi-value" style="color:var(--link)">${fmtRp(m.totalUsed)}</div>
           <div class="kpi-sub">${fmtPct(m.pctUsed)} dari Pagu (${(appState.schoolData.draft_kk_arkas || []).length} rincian belanja)</div>
         </div>
         <div class="kpi-card">
@@ -669,11 +871,10 @@
       $('dashComplianceGrid').innerHTML = m.compliance.map(c => renderComplianceCardHtml(c, false)).join('');
     }
 
-    // Grafik bulanan Dasbor
     renderBarChart('dashMonthly', 'dashMonthlyChart', m.monthlyTotals);
 
-    // Progres Alur PBD
     const sd = appState.schoolData;
+    const rkjpBiaya = (sd.lembar_kerja_rkjp || []).filter(r => r.membutuhkan_biaya === 'Ya').length;
     const doneArkas = (sd.draft_kk_arkas || []).filter(r => r.sudah_input_arkas === 'YA').length;
     const totalDraft = (sd.draft_kk_arkas || []).length;
     if ($('dashQuickProgress')) {
@@ -688,14 +889,14 @@
         <div class="quick-prog-item">
           <div>
             <strong>2. Lembar Kerja RKJP</strong>
-            <div class="muted">${(sd.lembar_kerja_rkjp || []).length} kegiatan benahi disusun (${(sd.lembar_kerja_rkjp || []).filter(r => r.membutuhkan_biaya === 'Ya').length} berbiaya)</div>
+            <div class="muted">${(sd.lembar_kerja_rkjp || []).length} kegiatan benahi disusun (${rkjpBiaya} berbiaya)</div>
           </div>
           <button type="button" class="btn btn-secondary btn-xs" data-jump="rkjp">Buka</button>
         </div>
         <div class="quick-prog-item">
           <div>
             <strong>3. Lembar Kerja ARKAS PBD</strong>
-            <div class="muted">${(sd.lembar_kerja_arkas || []).length} item rincian PBD siap kirim ke Draft KK</div>
+            <div class="muted">${rkjpBiaya} blok kegiatan RKJP &bull; ${(sd.lembar_kerja_arkas || []).length} rincian belanja PBD</div>
           </div>
           <button type="button" class="btn btn-secondary btn-xs" data-jump="arkas_pbd">Buka</button>
         </div>
@@ -731,7 +932,7 @@
     }
 
     const colors = getChartColors();
-    const bgColors = monthlyTotals.map((_, i) => i < 6 ? 'rgba(37, 99, 235, 0.78)' : 'rgba(5, 150, 105, 0.78)');
+    const bgColors = monthlyTotals.map((_, i) => i < 6 ? 'rgba(37, 99, 235, 0.8)' : 'rgba(5, 150, 105, 0.8)');
 
     appState.charts[chartKey] = new Chart(canvas.getContext('2d'), {
       type: 'bar',
@@ -780,7 +981,7 @@
   }
 
   /* ==========================================================================
-     VIEW 2: RAPOR PENDIDIKAN, REKOMENDASI PRIORITAS & IMPOR EXCEL
+     VIEW 2: RAPOR PENDIDIKAN, REKOMENDASI PRIORITAS & PRATINJAU IMPOR EXCEL
      ========================================================================== */
   function bindRaporEvents() {
     document.querySelectorAll('#raporSubTabs .pill-tab').forEach(btn => {
@@ -800,30 +1001,81 @@
       e.target.value = '';
       if (!file) return;
       try {
-        setLoading(true, 'Membaca file Excel Rapor Pendidikan...');
+        setLoading(true, 'Membaca & memvalidasi struktur file Excel Rapor Pendidikan...');
         const parsed = await window.PBDExport.parseRaporExcelFile(file);
         setLoading(false);
+        appState.pendingImportRapor = parsed;
+        openImportRaporPreviewModal(parsed);
+      } catch (err) {
+        setLoading(false);
+        toast('Gagal membaca Excel Rapor: ' + err.message, 'error');
+      }
+    });
 
-        const ok = confirm(
-          `File terbaca!\n` +
-          `• Laporan Rapor (${parsed.meta.raporSheet}): ${parsed.laporan_rapor.length} baris\n` +
-          `• Rekomendasi Prioritas (${parsed.meta.rekomSheet}): ${parsed.rekom_prioritas.length} baris\n\n` +
-          `Simpan dan ganti data Rapor Pendidikan untuk ${appState.sekolah.nama_sekolah} TA ${appState.sekolah.tahun_anggaran}?`
-        );
-        if (!ok) return;
-
+    $('btnConfirmImportRapor')?.addEventListener('click', async () => {
+      const parsed = appState.pendingImportRapor;
+      if (!parsed) return;
+      try {
+        $('modalImportRaporPreview')?.classList.add('hidden');
         await apiCall('importRaporData', {
           laporan_rapor: parsed.laporan_rapor,
           rekom_prioritas: parsed.rekom_prioritas
         }, true, 'Mengunggah data Rapor Pendidikan ke database...');
 
-        toast('Data Rapor Pendidikan berhasil diimpor!', 'success');
+        appState.pendingImportRapor = null;
+        toast('Data Rapor Pendidikan berhasil diimpor dengan aman!', 'success');
         await reloadSchoolData(false);
       } catch (err) {
-        setLoading(false);
-        toast('Gagal impor Excel Rapor: ' + err.message, 'error');
+        toast('Gagal menyimpan impor Rapor: ' + err.message, 'error');
       }
     });
+  }
+
+  function openImportRaporPreviewModal(parsed) {
+    const meta = parsed.meta || {};
+    const summaryEl = $('importPreviewSummary');
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <strong>File:</strong> ${esc(meta.fileName || '-')} &bull; <strong>Target:</strong> ${esc(appState.sekolah?.nama_sekolah || '')} (TA ${esc(appState.sekolah?.tahun_anggaran || '2027')})<br>
+        <strong>Sheet Rekomendasi Prioritas:</strong> <code>${esc(meta.rekomSheet || '-')}</code> (${parsed.rekom_prioritas.length} baris) &bull;
+        <strong>Sheet Laporan Rapor:</strong> <code>${esc(meta.raporSheet || '-')}</code> (${parsed.laporan_rapor.length} baris)<br>
+        <span class="muted">Aman: Header database tidak berubah dan hanya data milik NPSN sekolah Anda yang diperbarui.</span>
+      `;
+    }
+
+    const rekomBody = $('importPreviewRekomBody');
+    if (rekomBody) {
+      const sampleRekom = parsed.rekom_prioritas.slice(0, 3);
+      rekomBody.innerHTML = sampleRekom.length === 0
+        ? `<tr><td colspan="5" class="empty-state">Tidak ada baris Rekomendasi Prioritas terbaca.</td></tr>`
+        : sampleRekom.map(r => `
+          <tr>
+            <td>${esc(r.no)}</td>
+            <td><strong>${esc(r.identifikasi)}</strong></td>
+            <td>${esc(r.capaian)} (${esc(r.skor)})</td>
+            <td>${esc(r.akar_masalah_level_1)} &rarr; ${esc(r.akar_masalah_level_2)}</td>
+            <td>${esc(r.kegiatan_benahi)}</td>
+          </tr>
+        `).join('');
+    }
+
+    const lapBody = $('importPreviewLaporanBody');
+    if (lapBody) {
+      const sampleLap = parsed.laporan_rapor.slice(0, 3);
+      lapBody.innerHTML = sampleLap.length === 0
+        ? `<tr><td colspan="5" class="empty-state">Tidak ada baris Laporan Rapor terbaca.</td></tr>`
+        : sampleLap.map(r => `
+          <tr>
+            <td>${esc(r.no)}</td>
+            <td><strong>${esc(r.indikator)}</strong></td>
+            <td>${esc(r.capaian)}</td>
+            <td>${esc(r.skor_rapor_2026)}</td>
+            <td>${esc(r.skor_rapor_2025)}</td>
+          </tr>
+        `).join('');
+    }
+
+    $('modalImportRaporPreview')?.classList.remove('hidden');
   }
 
   function renderRaporView() {
@@ -834,12 +1086,11 @@
     if ($('countRekom')) $('countRekom').textContent = String(rekom.length);
     if ($('countLaporan')) $('countLaporan').textContent = String(rapor.length);
 
-    // Panel Rekomendasi Prioritas
     const rekomPanel = $('raporRekomPanel');
     if (rekomPanel) {
       const filtered = rekom.filter(r => !kw || JSON.stringify(r).toLowerCase().includes(kw));
       if (filtered.length === 0) {
-        rekomPanel.innerHTML = `<div class="card empty-state" style="grid-column:1/-1">Belum ada data Rekomendasi Prioritas. Klik <strong>Impor Excel Rapor</strong> di kanan atas untuk mengunggah unduhan Rapor Pendidikan sekolah Anda.</div>`;
+        rekomPanel.innerHTML = `<div class="card empty-state" style="grid-column:1/-1">Belum ada data Rekomendasi Prioritas. Klik <strong>Impor Excel Rapor</strong> di kanan atas untuk mengunggah file asli unduhan Rapor Pendidikan sekolah Anda.</div>`;
       } else {
         rekomPanel.innerHTML = filtered.map(r => `
           <article class="rekom-card">
@@ -860,14 +1111,11 @@
         `).join('');
 
         rekomPanel.querySelectorAll('[data-create-rkjp-from]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            openRkjpModal(null, btn.dataset.createRkjpFrom);
-          });
+          btn.addEventListener('click', () => openRkjpModal(null, btn.dataset.createRkjpFrom));
         });
       }
     }
 
-    // Panel Laporan Rapor
     const tbody = $('laporanRaporTbody');
     if (tbody) {
       const filteredLap = rapor.filter(r => !kw || (String(r.no) + ' ' + String(r.indikator) + ' ' + String(r.capaian)).toLowerCase().includes(kw));
@@ -893,16 +1141,29 @@
   }
 
   /* ==========================================================================
-     VIEW 3: LEMBAR KERJA RKJP (CRUD + EKSPOR PDF & EXCEL)
+     VIEW 3: LEMBAR KERJA RKJP (MULTI-PILIH INSPIRASI CHECKBOX + CETAK/EXCEL)
      ========================================================================== */
+  function parseInspirasiItems(rawText) {
+    const clean = String(rawText || '').replace(/\r\n/g, '\n').trim();
+    if (!clean) return [];
+
+    // Pisahkan butir bernomor 1. / 2. / 3. baik di awal baris maupun menyatu setelah titik/tanda baca
+    const marked = clean
+      .replace(/(^|\n)\s*(\d+)\.\s+/g, '\n<<<INSP>>>')
+      .replace(/([.!?;])\s+(\d+)\.\s+(?=[A-Z])/g, '$1\n<<<INSP>>>');
+
+    const parts = marked
+      .split('<<<INSP>>>')
+      .map(s => s.replace(/^\d+\.\s*/, '').trim())
+      .filter(Boolean);
+
+    return parts.length > 0 ? parts : [clean];
+  }
+
   function bindRkjpEvents() {
     $('btnAddRkjp')?.addEventListener('click', () => openRkjpModal(null));
-    $('btnPrintRkjpPdf')?.addEventListener('click', () => {
-      window.PBDExport.printRkjpPdf(appState.schoolData.lembar_kerja_rkjp, appState.sekolah, appState.user);
-    });
-    $('btnExportRkjpExcel')?.addEventListener('click', () => {
-      window.PBDExport.exportRkjpExcel(appState.schoolData.lembar_kerja_rkjp, appState.sekolah, appState.user);
-    });
+    $('btnPrintRkjpPdf')?.addEventListener('click', () => openPrintOptionsModal('rkjp', 'pdf'));
+    $('btnExportRkjpExcel')?.addEventListener('click', () => openPrintOptionsModal('rkjp', 'excel'));
 
     $('rkjpRekomSelect')?.addEventListener('change', (e) => {
       applyRekomToRkjpForm(e.target.value);
@@ -910,6 +1171,7 @@
 
     $('formRkjp')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const butuhBiaya = $('rkjpButuhBiaya').value;
       const item = {
         id_rkjp: $('rkjpId').value || '',
         rekom_no: $('rkjpRekomSelect').value || '',
@@ -918,12 +1180,17 @@
         akar_masalah: $('rkjpAkarMasalah').value.trim(),
         kegiatan_benahi: $('rkjpKegiatanBenahi').value.trim(),
         penjelasan_implementasi_kegiatan: $('rkjpImplementasi').value.trim(),
-        membutuhkan_biaya: $('rkjpButuhBiaya').value
+        membutuhkan_biaya: butuhBiaya
       };
       try {
         await apiCall('saveRkjp', { item }, true, 'Menyimpan Lembar Kerja RKJP...');
         $('modalRkjp')?.classList.add('hidden');
-        toast('Lembar Kerja RKJP berhasil disimpan.', 'success');
+        toast(
+          butuhBiaya === 'Ya'
+            ? 'RKJP disimpan & otomatis tampil di Lembar Kerja ARKAS (Berbasis PBD).'
+            : 'Lembar Kerja RKJP berhasil disimpan.',
+          'success'
+        );
         await reloadSchoolData(false);
       } catch (err) {
         toast('Gagal menyimpan RKJP: ' + err.message, 'error');
@@ -956,9 +1223,9 @@
           <span class="badge ${r.membutuhkan_biaya === 'Ya' ? 'badge-success' : 'badge-neutral'}">${esc(r.membutuhkan_biaya)}</span>
         </td>
         <td>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-secondary btn-xs" data-edit-rkjp="${esc(r.id_rkjp)}">Edit</button>
-            <button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger)" data-del-rkjp="${esc(r.id_rkjp)}">Hapus</button>
+          <div class="action-btn-group">
+            <button type="button" class="btn-action btn-action-edit" data-edit-rkjp="${esc(r.id_rkjp)}" title="Edit RKJP" aria-label="Edit RKJP">${ICONS.edit}</button>
+            <button type="button" class="btn-action btn-action-delete" data-del-rkjp="${esc(r.id_rkjp)}" title="Hapus RKJP" aria-label="Hapus RKJP">${ICONS.trash}</button>
           </div>
         </td>
       </tr>
@@ -973,7 +1240,15 @@
 
     tbody.querySelectorAll('[data-del-rkjp]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm('Hapus baris RKJP ini?')) return;
+        const row = list.find(x => x.id_rkjp === btn.dataset.delRkjp);
+        const ok = await confirmDialog({
+          title: 'Hapus Kegiatan RKJP?',
+          message: 'Baris kegiatan benahi ini akan dihapus dari Lembar Kerja RKJP.',
+          detail: row ? `#${row.no} — ${row.kegiatan_benahi}` : '',
+          okText: 'Ya, Hapus',
+          tone: 'danger'
+        });
+        if (!ok) return;
         try {
           await apiCall('deleteRkjp', { id_rkjp: btn.dataset.delRkjp }, true, 'Menghapus data RKJP...');
           toast('Data RKJP dihapus.', 'success');
@@ -995,6 +1270,7 @@
 
     $('formRkjp')?.reset();
     $('rkjpInspirasiBox')?.classList.add('hidden');
+    appState.currentInspirasiItems = [];
 
     if (editRow) {
       $('modalRkjpTitle').textContent = 'Edit Lembar Kerja RKJP';
@@ -1006,7 +1282,7 @@
       $('rkjpKegiatanBenahi').value = editRow.kegiatan_benahi || '';
       $('rkjpImplementasi').value = editRow.penjelasan_implementasi_kegiatan || '';
       $('rkjpButuhBiaya').value = editRow.membutuhkan_biaya || 'Ya';
-      if (editRow.rekom_no) showInspirasiForRekom(editRow.rekom_no);
+      if (editRow.rekom_no) showInspirasiForRekom(editRow.rekom_no, editRow.penjelasan_implementasi_kegiatan || '');
     } else {
       $('modalRkjpTitle').textContent = 'Tambah Lembar Kerja RKJP';
       $('rkjpId').value = '';
@@ -1023,6 +1299,7 @@
   function applyRekomToRkjpForm(rekomNo) {
     if (!rekomNo) {
       $('rkjpInspirasiBox')?.classList.add('hidden');
+      appState.currentInspirasiItems = [];
       return;
     }
     const r = (appState.schoolData.rekom_prioritas || []).find(x => String(x.no) === String(rekomNo));
@@ -1030,14 +1307,16 @@
     $('rkjpIdentifikasi').value = r.identifikasi || '';
     $('rkjpAkarMasalah').value = [r.akar_masalah_level_1, r.akar_masalah_level_2].filter(Boolean).join(' — ');
     $('rkjpKegiatanBenahi').value = r.kegiatan_benahi || '';
-    showInspirasiForRekom(rekomNo);
+    $('rkjpImplementasi').value = '';
+    showInspirasiForRekom(rekomNo, '');
   }
 
-  function showInspirasiForRekom(rekomNo) {
+  function showInspirasiForRekom(rekomNo, existingImplText = '') {
     const r = (appState.schoolData.rekom_prioritas || []).find(x => String(x.no) === String(rekomNo));
     const box = $('rkjpInspirasiBox');
     const listEl = $('rkjpInspirasiList');
     const linkEl = $('rkjpTautanLink');
+    const countEl = $('rkjpInspirasiCount');
     if (!r || !box || !listEl) return;
 
     if (r.tautan_referensi_benahi && linkEl) {
@@ -1047,40 +1326,66 @@
       linkEl.classList.add('hidden');
     }
 
-    const raw = String(r.inspirasi_kegiatan_benahi || '').trim();
-    if (!raw) {
+    const items = parseInspirasiItems(r.inspirasi_kegiatan_benahi);
+    appState.currentInspirasiItems = items;
+    if (items.length === 0) {
       box.classList.add('hidden');
       return;
     }
 
-    // Pecah poin bernomor (1. ... 2. ... 3. ...) sebagai pilihan opsional
-    const items = raw.split(/\n(?=\d+\.\s)/).map(s => s.trim()).filter(Boolean);
-    listEl.innerHTML = items.map((txt, idx) => `
-      <div class="inspirasi-opt">
-        <span>${esc(txt)}</span>
-        <button type="button" class="btn btn-secondary btn-xs" data-use-insp="${idx}">Pakai</button>
-      </div>
-    `).join('');
+    const normExisting = String(existingImplText || '').toLowerCase();
+    listEl.innerHTML = items.map((txt, idx) => {
+      const preChecked = normExisting && normExisting.includes(txt.slice(0, 45).toLowerCase());
+      return `
+        <label class="inspirasi-check-card ${preChecked ? 'selected' : ''}">
+          <input type="checkbox" class="rkjp-insp-chk" value="${idx}" ${preChecked ? 'checked' : ''} />
+          <span class="inspirasi-check-num">${idx + 1}</span>
+          <span>${esc(txt)}</span>
+        </label>
+      `;
+    }).join('');
 
-    listEl.querySelectorAll('[data-use-insp]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const chosen = items[Number(btn.dataset.useInsp)].replace(/^\d+\.\s*/, '');
-        const field = $('rkjpImplementasi');
-        field.value = field.value ? `${field.value}\n${chosen}` : chosen;
+    const syncFromCheckboxes = () => {
+      const chks = Array.from(listEl.querySelectorAll('.rkjp-insp-chk'));
+      const chosen = [];
+      chks.forEach(chk => {
+        const card = chk.closest('.inspirasi-check-card');
+        if (card) card.classList.toggle('selected', chk.checked);
+        if (chk.checked) chosen.push(items[Number(chk.value)]);
       });
+      if (countEl) countEl.textContent = `${chosen.length} dipilih`;
+
+      const field = $('rkjpImplementasi');
+      if (!field) return;
+      if (chosen.length === 0) {
+        field.value = '';
+      } else if (chosen.length === 1) {
+        field.value = chosen[0];
+      } else {
+        field.value = chosen.map((t, i) => `${i + 1}. ${t}`).join('\n\n');
+      }
+    };
+
+    listEl.querySelectorAll('.rkjp-insp-chk').forEach(chk => {
+      chk.addEventListener('change', syncFromCheckboxes);
     });
 
+    const initialCount = listEl.querySelectorAll('.rkjp-insp-chk:checked').length;
+    if (countEl) countEl.textContent = `${initialCount} dipilih`;
     box.classList.remove('hidden');
   }
 
   /* ==========================================================================
-     VIEW 4: LEMBAR KERJA ARKAS PBD (CRUD + KIRIM KE DRAFT RKAS)
+     VIEW 4: LEMBAR KERJA ARKAS PBD (BLOK OTOMATIS RKJP BERBIAYA + KATALOG)
      ========================================================================== */
   function bindArkasPbdEvents() {
     $('btnAddArkasPbd')?.addEventListener('click', () => openArkasPbdModal(null));
+    $('btnPrintArkasPbdPdf')?.addEventListener('click', () => openPrintOptionsModal('arkas_pbd', 'pdf'));
+    $('btnExportArkasPbdExcel')?.addEventListener('click', () => openPrintOptionsModal('arkas_pbd', 'excel'));
 
     $('checkAllArkasPbd')?.addEventListener('change', (e) => {
       document.querySelectorAll('.chk-arkas-pbd').forEach(c => { c.checked = e.target.checked; });
+      updateArkasPbdSelectedCount();
     });
 
     $('btnPushSelectedToDraft')?.addEventListener('click', () => {
@@ -1108,7 +1413,14 @@
       const harga = num($('apHarga').value);
       const maxH = num($('apHargaMax').value);
       if (maxH > 0 && harga > maxH) {
-        if (!confirm(`Harga satuan (${fmtRp(harga)}) melebihi batas atas SSH (${fmtRp(maxH)}). Tetap simpan?`)) return;
+        const ok = await confirmDialog({
+          title: 'Harga Melebihi Batas Atas SSH',
+          message: `Harga satuan (${fmtRp(harga)}) lebih tinggi dari batas atas SSH (${fmtRp(maxH)}). Tetap simpan rincian ini?`,
+          detail: $('apUraian').value.trim(),
+          okText: 'Tetap Simpan',
+          tone: 'warning'
+        });
+        if (!ok) return;
       }
 
       const item = {
@@ -1129,6 +1441,7 @@
 
       try {
         await apiCall('saveArkasPbd', { item }, true, 'Menyimpan item Lembar Kerja ARKAS PBD...');
+        window.PBDCatalog?.invalidatePriorityCache();
         $('modalArkasPbd')?.classList.add('hidden');
         toast('Item Lembar Kerja ARKAS PBD disimpan.', 'success');
         await reloadSchoolData(false);
@@ -1138,71 +1451,239 @@
     });
   }
 
+  function updateArkasPbdSelectedCount() {
+    const count = document.querySelectorAll('.chk-arkas-pbd:checked').length;
+    if ($('arkasPbdSelectedCount')) $('arkasPbdSelectedCount').textContent = `${count} dipilih`;
+  }
+
   function renderArkasPbdView() {
-    const tbody = $('arkasPbdTbody');
-    if (!tbody) return;
-    const list = appState.schoolData.lembar_kerja_arkas || [];
+    const container = $('arkasPbdBlocksContainer');
+    const summaryBar = $('arkasPbdSummaryBar');
+    const bulkBar = $('arkasPbdBulkBar');
+    if (!container) return;
 
-    if ($('checkAllArkasPbd')) $('checkAllArkasPbd').checked = false;
+    const rkjpAll = [...(appState.schoolData.lembar_kerja_rkjp || [])]
+      .sort((a, b) => (num(a.no) || 999) - (num(b.no) || 999));
+    const rkjpBiaya = rkjpAll.filter(r => r.membutuhkan_biaya === 'Ya');
+    const arkasList = appState.schoolData.lembar_kerja_arkas || [];
 
-    if (list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Belum ada rincian Lembar Kerja ARKAS PBD. Klik <strong>+ Tambah Item ARKAS PBD</strong> untuk merinci kegiatan RKJP yang membutuhkan biaya.</td></tr>`;
+    const totalPbdAnggaran = arkasList.reduce((s, r) => s + (num(r.total) || Math.round(num(r.jumlah) * num(r.harga_satuan))), 0);
+    const pagu = num(appState.sekolah?.pagu);
+    const pctPbd = pagu > 0 ? (totalPbdAnggaran / pagu) * 100 : 0;
+
+    const groupedByRkjp = {};
+    rkjpBiaya.forEach(r => { groupedByRkjp[r.id_rkjp] = []; });
+    const orphanItems = [];
+    arkasList.forEach(item => {
+      if (item.id_rkjp && groupedByRkjp[item.id_rkjp] !== undefined) {
+        groupedByRkjp[item.id_rkjp].push(item);
+      } else {
+        orphanItems.push(item);
+      }
+    });
+
+    const dirinciCount = rkjpBiaya.filter(r => (groupedByRkjp[r.id_rkjp] || []).length > 0).length;
+    const belumDirinciCount = rkjpBiaya.length - dirinciCount;
+    const sentCount = arkasList.filter(r => String(r.status || '').toLowerCase().includes('terkirim')).length;
+
+    if (summaryBar) {
+      summaryBar.innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Kegiatan RKJP Berbiaya</div>
+          <div class="kpi-value">${rkjpBiaya.length} Kegiatan</div>
+          <div class="kpi-sub">${dirinciCount} sudah dirinci &bull; ${belumDirinciCount} belum dirinci</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Rincian Belanja PBD</div>
+          <div class="kpi-value">${arkasList.length} Item</div>
+          <div class="kpi-sub">${sentCount} sudah masuk Draft RKAS &bull; ${arkasList.length - sentCount} masih Draft</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Anggaran PBD</div>
+          <div class="kpi-value" style="color:var(--link)">${fmtRp(totalPbdAnggaran)}</div>
+          <div class="kpi-sub">${fmtPct(pctPbd)} dari Pagu BOSP (${fmtRp(pagu)})</div>
+        </div>
+      `;
+    }
+
+    if (bulkBar) {
+      bulkBar.classList.toggle('hidden', arkasList.length === 0);
+      if ($('checkAllArkasPbd')) $('checkAllArkasPbd').checked = false;
+      updateArkasPbdSelectedCount();
+    }
+
+    if (rkjpBiaya.length === 0 && orphanItems.length === 0) {
+      container.innerHTML = `
+        <div class="card empty-state">
+          <p style="margin-bottom:12px">Belum ada kegiatan pada <strong>Lembar Kerja RKJP</strong> yang ditandai <strong>Membutuhkan Biaya = Ya</strong>.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btnEmptyGoRkjp">Buka Lembar Kerja RKJP &rarr;</button>
+        </div>
+      `;
+      $('btnEmptyGoRkjp')?.addEventListener('click', () => switchView('rkjp'));
       return;
     }
 
-    tbody.innerHTML = list.map(r => {
-      const keg = appState.kegMap[r.kode_kegiatan];
-      const rek = appState.rekMap[r.kode_rekening];
-      const sent = String(r.status || '').toLowerCase().includes('terkirim');
-      return `
-        <tr>
-          <td><input type="checkbox" class="chk-arkas-pbd" value="${esc(r.id_arkas)}" /></td>
-          <td>
-            <strong>${esc(r.kegiatan_benahi)}</strong>
-            <div class="muted">${esc(r.penjelasan_implementasi_kegiatan)}</div>
-          </td>
-          <td>
-            <span class="badge badge-primary">${esc(r.kode_kegiatan)}</span>
-            <div class="muted">${esc(keg?.uraian || '')}</div>
-            <div style="margin-top:4px"><span class="badge badge-neutral">${esc(r.kode_rekening)}</span></div>
-            <div class="muted">${esc(rek?.rincian_objek || '')}</div>
-          </td>
-          <td>
-            <strong>${esc(r.uraian_barang)}</strong>
-            <div><span class="badge ${r.id_barang === 'MANUAL' ? 'badge-warning' : 'badge-info'}">${r.id_barang === 'MANUAL' ? 'Manual' : 'SSH'}</span></div>
-          </td>
-          <td>${esc(r.bulan_dianggarkan)}</td>
-          <td>${num(r.jumlah)} ${esc(r.satuan)}<br><span class="muted">@ ${fmtRp(r.harga_satuan)}</span></td>
-          <td class="text-right"><strong>${fmtRp(r.total)}</strong></td>
-          <td><span class="badge ${sent ? 'badge-success' : 'badge-warning'}">${esc(r.status || 'Draft')}</span></td>
-          <td>
-            <div style="display:flex;gap:4px;flex-wrap:wrap">
-              <button type="button" class="btn btn-success btn-xs" data-push-one="${esc(r.id_arkas)}">Kirim</button>
-              <button type="button" class="btn btn-secondary btn-xs" data-edit-ap="${esc(r.id_arkas)}">Edit</button>
-              <button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger)" data-del-ap="${esc(r.id_arkas)}">Hapus</button>
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join('');
+    const renderItemsTable = (items) => `
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:36px"></th>
+              <th>Kode Kegiatan &amp; Rekening</th>
+              <th>Uraian Barang / Jasa</th>
+              <th>Bulan</th>
+              <th>Vol &amp; Harga</th>
+              <th class="text-right">Total</th>
+              <th>Status</th>
+              <th style="width:124px">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(r => {
+              const keg = appState.kegMap[r.kode_kegiatan];
+              const rek = appState.rekMap[r.kode_rekening];
+              const sent = String(r.status || '').toLowerCase().includes('terkirim');
+              return `
+                <tr>
+                  <td class="text-center"><input type="checkbox" class="chk-arkas-pbd" value="${esc(r.id_arkas)}" /></td>
+                  <td>
+                    <span class="badge badge-primary">${esc(r.kode_kegiatan)}</span>
+                    <div class="muted">${esc(keg?.uraian || '')}</div>
+                    <div style="margin-top:4px"><span class="badge badge-neutral">${esc(r.kode_rekening)}</span></div>
+                    <div class="muted">${esc(rek?.rincian_objek || '')}</div>
+                  </td>
+                  <td>
+                    <strong>${esc(r.uraian_barang)}</strong>
+                    <div><span class="badge ${r.id_barang === 'MANUAL' ? 'badge-warning' : 'badge-info'}">${r.id_barang === 'MANUAL' ? 'Manual' : 'SSH'}</span></div>
+                  </td>
+                  <td>${esc(r.bulan_dianggarkan || '-')}</td>
+                  <td>${num(r.jumlah)} ${esc(r.satuan)}<br><span class="muted">@ ${fmtRp(r.harga_satuan)}</span></td>
+                  <td class="text-right"><strong>${fmtRp(r.total)}</strong></td>
+                  <td><span class="badge ${sent ? 'badge-success' : 'badge-warning'}">${esc(r.status || 'Draft')}</span></td>
+                  <td>
+                    <div class="action-btn-group">
+                      <button type="button" class="btn-action btn-action-push" data-push-one="${esc(r.id_arkas)}" title="Kirim ke Draft RKAS" aria-label="Kirim ke Draft RKAS">${ICONS.send}</button>
+                      <button type="button" class="btn-action btn-action-edit" data-edit-ap="${esc(r.id_arkas)}" title="Edit Rincian" aria-label="Edit Rincian">${ICONS.edit}</button>
+                      <button type="button" class="btn-action btn-action-delete" data-del-ap="${esc(r.id_arkas)}" title="Hapus Rincian" aria-label="Hapus Rincian">${ICONS.trash}</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
 
-    tbody.querySelectorAll('[data-push-one]').forEach(btn => {
+    const blocksHtml = rkjpBiaya.map(rkjp => {
+      const items = groupedByRkjp[rkjp.id_rkjp] || [];
+      const blockTotal = items.reduce((s, r) => s + (num(r.total) || Math.round(num(r.jumlah) * num(r.harga_satuan))), 0);
+      const hasItems = items.length > 0;
+
+      return `
+        <article class="pbd-rkjp-block ${hasItems ? 'has-items' : 'empty-block'}">
+          <div class="pbd-rkjp-block-head">
+            <div class="pbd-rkjp-meta">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <span class="badge badge-primary">RKJP #${esc(rkjp.no || '-')}</span>
+                <span class="badge badge-info">${esc(rkjp.identifikasi)}</span>
+                ${hasItems
+                  ? `<span class="badge badge-success">Sudah Dirinci: ${items.length} item &bull; ${fmtRp(blockTotal)}</span>`
+                  : `<span class="badge badge-warning">Belum Dirinci Biayanya</span>`
+                }
+              </div>
+              <h3>${esc(rkjp.kegiatan_benahi)}</h3>
+              <p class="muted" style="white-space:pre-line">${esc(rkjp.penjelasan_implementasi_kegiatan)}</p>
+            </div>
+            <div class="pbd-rkjp-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-shop-rkjp="${esc(rkjp.id_rkjp)}">
+                ${ICONS.cart}
+                <span>+ Belanja via Katalog</span>
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" data-quick-rkjp="${esc(rkjp.id_rkjp)}">+ Input Cepat</button>
+            </div>
+          </div>
+
+          <div class="pbd-rkjp-body">
+            ${hasItems
+              ? renderItemsTable(items) + `
+                <div class="pbd-rkjp-foot">
+                  <span class="muted">Subtotal rincian biaya untuk kegiatan RKJP #${esc(rkjp.no || '-')}</span>
+                  <strong style="color:var(--link)">${fmtRp(blockTotal)}</strong>
+                </div>`
+              : `<div class="pbd-empty-note">
+                  <span>Belum ada rincian biaya. Klik <strong>+ Belanja via Katalog</strong> untuk memilih barang SSH/manual sekaligus dan langsung otomatis masuk ke Draft RKAS.</span>
+                </div>`
+            }
+          </div>
+        </article>
+      `;
+    });
+
+    if (orphanItems.length > 0) {
+      const orphanTotal = orphanItems.reduce((s, r) => s + num(r.total), 0);
+      blocksHtml.push(`
+        <article class="pbd-rkjp-block has-items">
+          <div class="pbd-rkjp-block-head">
+            <div class="pbd-rkjp-meta">
+              <span class="badge badge-neutral">Rincian PBD Tambahan</span>
+              <h3>Item Lembar Kerja ARKAS Lainnya</h3>
+            </div>
+          </div>
+          <div class="pbd-rkjp-body">
+            ${renderItemsTable(orphanItems)}
+            <div class="pbd-rkjp-foot">
+              <span class="muted">Subtotal item tambahan</span>
+              <strong>${fmtRp(orphanTotal)}</strong>
+            </div>
+          </div>
+        </article>
+      `);
+    }
+
+    container.innerHTML = blocksHtml.join('');
+
+    // Listeners blok RKJP
+    container.querySelectorAll('[data-shop-rkjp]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const row = list.find(x => x.id_arkas === btn.dataset.pushOne);
+        const rkjp = rkjpBiaya.find(x => x.id_rkjp === btn.dataset.shopRkjp);
+        if (rkjp) window.PBDCatalog?.openCatalog(rkjp);
+      });
+    });
+
+    container.querySelectorAll('[data-quick-rkjp]').forEach(btn => {
+      btn.addEventListener('click', () => openArkasPbdModal(null, btn.dataset.quickRkjp));
+    });
+
+    container.querySelectorAll('.chk-arkas-pbd').forEach(chk => {
+      chk.addEventListener('change', updateArkasPbdSelectedCount);
+    });
+
+    container.querySelectorAll('[data-push-one]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = arkasList.find(x => x.id_arkas === btn.dataset.pushOne);
         if (row) window.PBDCatalog.openPushDraftModal([row]);
       });
     });
 
-    tbody.querySelectorAll('[data-edit-ap]').forEach(btn => {
+    container.querySelectorAll('[data-edit-ap]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const row = list.find(x => x.id_arkas === btn.dataset.editAp);
+        const row = arkasList.find(x => x.id_arkas === btn.dataset.editAp);
         if (row) openArkasPbdModal(row);
       });
     });
 
-    tbody.querySelectorAll('[data-del-ap]').forEach(btn => {
+    container.querySelectorAll('[data-del-ap]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm('Hapus item Lembar Kerja ARKAS ini?')) return;
+        const row = arkasList.find(x => x.id_arkas === btn.dataset.delAp);
+        const ok = await confirmDialog({
+          title: 'Hapus Rincian Lembar Kerja ARKAS?',
+          message: 'Item belanja PBD ini akan dihapus dari Lembar Kerja ARKAS.',
+          detail: row ? `${row.uraian_barang} (${fmtRp(row.total)})` : '',
+          okText: 'Ya, Hapus',
+          tone: 'danger'
+        });
+        if (!ok) return;
         try {
           await apiCall('deleteArkasPbd', { id_arkas: btn.dataset.delAp }, true, 'Menghapus item...');
           toast('Item dihapus.', 'success');
@@ -1214,7 +1695,7 @@
     });
   }
 
-  function openArkasPbdModal(editRow = null) {
+  function openArkasPbdModal(editRow = null, presetRkjpId = '') {
     const rkjpBiaya = (appState.schoolData.lembar_kerja_rkjp || []).filter(r => r.membutuhkan_biaya === 'Ya');
     if (rkjpBiaya.length === 0 && !editRow) {
       toast('Belum ada kegiatan RKJP dengan status Membutuhkan Biaya = "Ya". Tambahkan di menu RKJP dulu.', 'warning');
@@ -1246,8 +1727,9 @@
       $('apSatuan').value = editRow.satuan || '';
       $('apHarga').value = num(editRow.harga_satuan);
     } else {
-      $('modalArkasPbdTitle').textContent = 'Tambah Item Lembar Kerja ARKAS PBD';
+      $('modalArkasPbdTitle').textContent = 'Input Cepat Item Lembar Kerja ARKAS PBD';
       $('apId').value = '';
+      if (presetRkjpId) selRkjp.value = presetRkjpId;
       $('apIdBarang').value = 'MANUAL';
       $('apHargaMax').value = '0';
       $('apHargaMaxHint').textContent = '';
@@ -1315,7 +1797,7 @@
             <strong>${esc(p.nama_barang)}</strong>
             <div class="muted">${esc(p.satuan)} ${p.is_prioritas ? '• ★ Populer' : ''}</div>
           </div>
-          <strong style="color:var(--primary)">${fmtRp(p.harga_maksimal || p.harga_barang)}</strong>
+          <strong style="color:var(--link)">${fmtRp(p.harga_maksimal || p.harga_barang)}</strong>
         </div>
       `).join('');
 
@@ -1343,10 +1825,10 @@
   }
 
   /* ==========================================================================
-     VIEW 5: DRAFT KERTAS KERJA RKAS (12 TAB BULAN + GRAFIK + EDIT MODAL)
+     VIEW 5: DRAFT KERTAS KERJA RKAS (12 TAB BULAN + GRAFIK + TOMBOL IKON)
      ========================================================================== */
   function bindDraftKkEvents() {
-    $('btnOpenCatalog')?.addEventListener('click', () => window.PBDCatalog?.openCatalog());
+    $('btnOpenCatalog')?.addEventListener('click', () => window.PBDCatalog?.openCatalog(null));
     $('kkSumberFilter')?.addEventListener('change', renderDraftKkTable);
     $('kkSearchInput')?.addEventListener('input', renderDraftKkTable);
 
@@ -1404,7 +1886,6 @@
       $('kkTahapSummaryText').textContent = `Tahap I (Jan–Jun): ${fmtRp(m.totalTahap1)} • Tahap II (Jul–Des): ${fmtRp(m.totalTahap2)} • Klik batang grafik untuk lompat ke bulan terkait`;
     }
 
-    // Barometer kepatuhan ringkas
     if ($('kkComplianceStrip')) {
       const stripRules = m.compliance.filter(c => ['BUKU_PERPUS', 'PEMELIHARAAN_SARPRAS', 'HONOR', 'TAHAP_1_SERAPAN'].includes(c.rule.kategori_aturan));
       $('kkComplianceStrip').innerHTML = stripRules.map(c => renderComplianceCardHtml(c, true)).join('');
@@ -1514,9 +1995,9 @@
           <td class="text-right">${fmtRp(harga)}</td>
           <td class="text-right"><strong>${fmtRp(total)}</strong></td>
           <td>
-            <div style="display:flex;gap:4px">
-              <button type="button" class="btn btn-secondary btn-xs" data-edit-kk="${esc(r.id_kk)}">Edit</button>
-              <button type="button" class="btn btn-ghost btn-xs" style="color:var(--danger)" data-del-kk="${esc(r.id_kk)}">&times;</button>
+            <div class="action-btn-group">
+              <button type="button" class="btn-action btn-action-edit" data-edit-kk="${esc(r.id_kk)}" title="Ubah Rincian" aria-label="Ubah Rincian">${ICONS.edit}</button>
+              <button type="button" class="btn-action btn-action-delete" data-del-kk="${esc(r.id_kk)}" title="Hapus Baris" aria-label="Hapus Baris">${ICONS.trash}</button>
             </div>
           </td>
         </tr>
@@ -1524,7 +2005,7 @@
     }).join('') + `
       <tr style="background:var(--surface-alt);font-weight:800">
         <td colspan="8" class="text-right">Total ${isAll ? 'Keseluruhan (1 Tahun)' : 'Bulan ' + MONTH_NAMES[appState.activeKkMonth]}</td>
-        <td class="text-right" style="color:var(--primary)">${fmtRp(grandTotal)}</td>
+        <td class="text-right" style="color:var(--link)">${fmtRp(grandTotal)}</td>
         <td></td>
       </tr>
     `;
@@ -1538,7 +2019,15 @@
 
     tbody.querySelectorAll('[data-del-kk]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm('Hapus baris rincian belanja ini dari Draft Kertas Kerja RKAS?')) return;
+        const row = (appState.schoolData.draft_kk_arkas || []).find(x => x.id_kk === btn.dataset.delKk);
+        const ok = await confirmDialog({
+          title: 'Hapus Rincian Belanja RKAS?',
+          message: 'Baris rincian belanja ini beserta seluruh distribusi volumenya akan dihapus dari Draft Kertas Kerja RKAS.',
+          detail: row ? `${row.uraian_barang} — ${row.total_volume} ${row.satuan} (${fmtRp(row.total_anggaran)})` : '',
+          okText: 'Ya, Hapus',
+          tone: 'danger'
+        });
+        if (!ok) return;
         try {
           await apiCall('deleteDraftKk', { id_kk: btn.dataset.delKk }, true, 'Menghapus rincian belanja...');
           toast('Rincian belanja dihapus.', 'success');
@@ -1605,7 +2094,6 @@
     const m = computeBudgetMetrics();
     const rows = appState.schoolData.draft_kk_arkas || [];
 
-    // Hitung total per 8 standar sesuai filter periode
     const standarTotals = {};
     STANDAR_8.forEach(st => { standarTotals[st.kode] = 0; });
 
@@ -1625,7 +2113,6 @@
       periodSum += amt;
     });
 
-    // Pastikan 01. Standar Kompetensi Lulusan selalu tampil (nilai 0)
     const standarData = STANDAR_8.map(st => ({
       kode: st.kode,
       nama: st.nama,
@@ -1642,7 +2129,7 @@
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Total Teranggarkan (Periode Terpilih)</div>
-          <div class="kpi-value" style="color:var(--primary)">${fmtRp(periodSum)}</div>
+          <div class="kpi-value" style="color:var(--link)">${fmtRp(periodSum)}</div>
           <div class="kpi-sub">${m.pagu > 0 ? fmtPct((periodSum / m.pagu) * 100) : '0%'} dari Pagu Setahun</div>
         </div>
         <div class="kpi-card">
@@ -1658,7 +2145,6 @@
       `;
     }
 
-    // Tabel 8 Standar
     const tbody = $('reviewStandarTbody');
     if (tbody) {
       tbody.innerHTML = standarData.map(st => `
@@ -1671,13 +2157,12 @@
       `).join('') + `
         <tr style="background:var(--surface-alt);font-weight:800">
           <td colspan="2" class="text-right">Total Keseluruhan 8 Standar</td>
-          <td class="text-right" style="color:var(--primary)">${fmtRp(periodSum)}</td>
+          <td class="text-right" style="color:var(--link)">${fmtRp(periodSum)}</td>
           <td class="text-right">${periodSum > 0 ? '100,0%' : '0,0%'}</td>
         </tr>
       `;
     }
 
-    // Grafik Proporsi 8 Standar (Horizontal Bar agar 01. SKL = 0 tetap terbaca jelas)
     if (typeof Chart !== 'undefined' && $('reviewStandarChart')) {
       if (appState.charts.reviewStandar) {
         appState.charts.reviewStandar.destroy();
@@ -1729,7 +2214,6 @@
       });
     }
 
-    // Daftar Checklist Kepatuhan
     if ($('reviewComplianceList')) {
       $('reviewComplianceList').innerHTML = m.compliance.map(c => renderComplianceCardHtml(c, false)).join('');
     }
@@ -1777,7 +2261,6 @@
       return;
     }
 
-    // Kelompokkan berdasarkan kode_kegiatan (sudah terurut dari backend)
     const groups = [];
     const groupMap = {};
     filtered.forEach(r => {
@@ -1802,11 +2285,11 @@
         return `
           <tr class="${isDone ? 'done-row' : ''}">
             <td style="width:44px;text-align:center">
-              <input type="checkbox" class="asisten-done-chk" data-toggle-id="${esc(r.id_kk)}" ${isDone ? 'checked' : ''} title="Tandai sudah diinput ke ARKAS resmi" style="width:18px;height:18px;cursor:pointer" />
+              <input type="checkbox" class="asisten-done-chk" data-toggle-id="${esc(r.id_kk)}" ${isDone ? 'checked' : ''} title="Tandai sudah diinput ke ARKAS resmi" style="width:18px;height:18px;cursor:pointer;accent-color:var(--success)" />
             </td>
             <td>
               <button type="button" class="copy-chip" data-copy-val="${esc(r.kode_rekening)}" data-copy-lbl="Kode Rekening" title="Salin Kode Rekening">
-                <span>${esc(r.kode_rekening)}</span>${COPY_ICON_SVG}
+                <span>${esc(r.kode_rekening)}</span>${ICONS.copy}
               </button>
               <div class="muted" style="margin-top:3px">${esc(rek.rincian_objek || '')}</div>
             </td>
@@ -1818,7 +2301,7 @@
                   <div class="muted">${esc(r.satuan)} &bull; Harga: <strong>${fmtRp(r.harga_satuan)}</strong></div>
                 </div>
                 <button type="button" class="copy-inline-btn" data-copy-val="${esc(r.uraian_barang)}" data-copy-lbl="Uraian Barang" title="Salin Uraian Barang">
-                  ${COPY_ICON_SVG}
+                  ${ICONS.copy}
                 </button>
               </div>
             </td>
@@ -1838,7 +2321,7 @@
           <div class="asisten-group-head">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <button type="button" class="copy-chip" data-copy-val="${esc(g.kode)}" data-copy-lbl="Kode Kegiatan" title="Salin Kode Kegiatan">
-                <strong>${esc(g.kode)}</strong>${COPY_ICON_SVG}
+                <strong>${esc(g.kode)}</strong>${ICONS.copy}
               </button>
               <strong>${esc(keg.uraian || '-')}</strong>
               <span class="muted">(${esc(keg.program || '')})</span>
@@ -1849,7 +2332,7 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:44px;text-align:center">✓</th>
+                  <th style="width:44px;text-align:center">&#10003;</th>
                   <th style="width:230px">Rekening Belanja (Klik Salin)</th>
                   <th style="width:290px">Uraian Barang / Jasa (Klik Salin)</th>
                   <th>Distribusi Volume Bulanan</th>
@@ -1886,7 +2369,7 @@
   }
 
   /* ==========================================================================
-     VIEW 8 & 9: PROFIL SEKOLAH & PANEL ADMIN MULTI-SEKOLAH
+     VIEW 8 & 9: PROFIL SEKOLAH (+ PENGAWAS & KOMITE) & PANEL ADMIN
      ========================================================================== */
   function bindProfilAdminEvents() {
     $('profilForm')?.addEventListener('submit', async (e) => {
@@ -1896,21 +2379,27 @@
         nip_kepala_sekolah: $('profNipKepsek').value.trim(),
         bendahara: $('profBendahara').value.trim(),
         nip_bendahara: $('profNipBendahara').value.trim(),
+        nama_pengawas: ($('profPengawas')?.value || '').trim(),
+        nip_pengawas: ($('profNipPengawas')?.value || '').trim(),
+        nama_komite: ($('profKomite')?.value || '').trim(),
         new_password: $('profNewPass').value || ''
       };
       try {
-        const res = await apiCall('updateSchoolProfile', payload, true, 'Menyimpan perubahan profil...');
+        const res = await apiCall('updateSchoolProfile', payload, true, 'Menyimpan perubahan profil & penandatangan...');
         appState.user.kepala_sekolah = res.kepala_sekolah;
         appState.user.nip_kepala_sekolah = res.nip_kepala_sekolah;
         appState.user.bendahara = res.bendahara;
         appState.user.nip_bendahara = res.nip_bendahara;
+        appState.user.nama_pengawas = res.nama_pengawas || '';
+        appState.user.nip_pengawas = res.nip_pengawas || '';
+        appState.user.nama_komite = res.nama_komite || '';
         if (res.password_changed && payload.new_password) {
           appState.auth.password = payload.new_password;
           localStorage.setItem(SESSION_KEY, JSON.stringify(appState.auth));
         }
         $('profNewPass').value = '';
         renderProfilView();
-        toast('Profil sekolah berhasil diperbarui.', 'success');
+        toast('Profil sekolah & pejabat penandatangan berhasil diperbarui.', 'success');
       } catch (err) {
         toast('Gagal memperbarui profil: ' + err.message, 'error');
       }
@@ -1920,6 +2409,7 @@
     $('btnClearServerCache')?.addEventListener('click', async () => {
       try {
         await apiCall('clearCache', {}, true, 'Membersihkan cache server...');
+        window.PBDCatalog?.invalidatePriorityCache();
         toast('Cache master server berhasil dibersihkan.', 'success');
       } catch (err) {
         toast(err.message, 'error');
@@ -1937,7 +2427,9 @@
         <div class="detail-row"><span>Status Sekolah</span><strong>${esc(s.status_sekolah)} (Batas Honor: ${String(s.status_sekolah).toLowerCase() === 'swasta' ? '40%' : '20%'})</strong></div>
         <div class="detail-row"><span>Kecamatan</span><strong>${esc(s.kecamatan)}</strong></div>
         <div class="detail-row"><span>Jumlah Murid Dapodik</span><strong>${s.jumlah_murid || 0} Murid</strong></div>
-        <div class="detail-row"><span>Pagu BOSP Reguler TA ${esc(s.tahun_anggaran)}</span><strong style="color:var(--primary)">${fmtRp(s.pagu)}</strong></div>
+        <div class="detail-row"><span>Pagu BOSP Reguler TA ${esc(s.tahun_anggaran)}</span><strong style="color:var(--link)">${fmtRp(s.pagu)}</strong></div>
+        <div class="detail-row"><span>Pengawas Sekolah</span><strong>${esc(u.nama_pengawas || 'Belum diisi')}</strong></div>
+        <div class="detail-row"><span>Ketua Komite Sekolah</span><strong>${esc(u.nama_komite || 'Belum diisi')}</strong></div>
         <div class="detail-row"><span>Peran Akun</span><strong>${esc(u.role)} (${esc(u.status)})</strong></div>
       `;
     }
@@ -1945,6 +2437,9 @@
     if ($('profNipKepsek')) $('profNipKepsek').value = u.nip_kepala_sekolah || '';
     if ($('profBendahara')) $('profBendahara').value = u.bendahara || '';
     if ($('profNipBendahara')) $('profNipBendahara').value = u.nip_bendahara || '';
+    if ($('profPengawas')) $('profPengawas').value = u.nama_pengawas || '';
+    if ($('profNipPengawas')) $('profNipPengawas').value = u.nip_pengawas || '';
+    if ($('profKomite')) $('profKomite').value = u.nama_komite || '';
   }
 
   async function loadAdminUsers() {
